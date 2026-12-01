@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+JP:wght@500;700;900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=JetBrains+Mono:wght@700&family=Shippori+Mincho:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <style>
@@ -22,8 +22,10 @@
       const g = document.getElementById('c').getContext('2d');
       const MONO = '"JetBrains Mono", monospace';
       const JP = '"Noto Sans JP", sans-serif';
-      const txt = 'DEEP SHADOW OBSERVATION PROGRAM 深海の観測者 海に、巨大な何かがいる。 無料ブラウザ観測ゲーム REC 0123456789:';
-      await Promise.all([`700 90px ${MONO}`, `400 20px ${MONO}`, `700 30px ${JP}`, `500 20px ${JP}`, `900 30px ${JP}`].map((f) => document.fonts.load(f, txt)));
+      const SERIF = '"Cormorant Garamond", serif';
+      const MINCHO = '"Shippori Mincho", serif';
+      const txt = 'DEEP SHADOW この海には「何か」がいる 無料ブラウザ観測ゲーム REC';
+      await Promise.all([`300 80px ${SERIF}`, `400 24px ${MINCHO}`, `500 18px ${MINCHO}`, `700 24px ${MONO}`].map((f) => document.fonts.load(f, txt)));
 
       const rnd = seeded(7);
       // ---- sea
@@ -160,33 +162,26 @@
       g.fillText('REC', W - 114, 63);
       g.shadowBlur = 0;
 
-      // ---- title
+      // ---- title (same type as the in-game title screen)
       g.textBaseline = 'alphabetic';
-      g.fillStyle = 'rgba(160,200,215,0.85)';
-      g.font = `400 18px ${MONO}`;
-      g.letterSpacing = '8px';
-      g.fillText('OBSERVATION PROGRAM', 80, 205);
-      g.letterSpacing = '6px';
-      g.fillStyle = '#eef6f9';
-      g.shadowColor = 'rgba(0,0,0,0.5)';
-      g.shadowBlur = 16;
-      g.font = `700 84px ${MONO}`;
-      g.fillText('DEEP', 74, 292);
-      g.fillText('SHADOW', 74, 378);
+      g.shadowColor = 'rgba(0,0,0,0.55)';
+      g.shadowBlur = 18;
+      g.fillStyle = '#e7eef0';
+      g.font = `300 76px ${SERIF}`;
+      g.letterSpacing = '22px';
+      g.fillText('DEEP', 78, 300);
+      g.fillText('SHADOW', 78, 386);
       g.shadowBlur = 0;
-      g.letterSpacing = '14px';
-      g.fillStyle = '#b9d4de';
-      g.font = `700 30px ${JP}`;
-      g.fillText('深海の観測者', 80, 432);
-      g.letterSpacing = '2px';
-      g.fillStyle = '#d7e8ee';
-      g.font = `500 22px ${JP}`;
-      g.fillText('海に、巨大な何かがいる。', 80, 488);
-      g.fillStyle = '#e2b866';
-      g.font = `500 18px ${JP}`;
-      g.fillText('無料ブラウザ観測ゲーム', 80, 540);
-      g.fillStyle = 'rgba(226,184,102,0.7)';
-      g.fillRect(80, 508, 40, 2);
+      g.letterSpacing = '9px';
+      g.fillStyle = 'rgba(214,228,233,0.85)';
+      g.font = `400 22px ${MINCHO}`;
+      g.fillText('この海には「何か」がいる', 82, 452);
+      g.letterSpacing = '5px';
+      g.fillStyle = 'rgba(226,184,102,0.85)';
+      g.font = `500 15px ${MINCHO}`;
+      g.fillText('無料ブラウザ観測ゲーム', 82, 536);
+      g.fillStyle = 'rgba(226,184,102,0.6)';
+      g.fillRect(82, 504, 36, 1);
 
       document.title = 'done';
     </script>

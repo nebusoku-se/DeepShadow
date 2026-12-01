@@ -864,7 +864,7 @@ function render() {
   drawWake();
   drawSurfaceLandmarks();
   if (light) drawLight();
-  drawBoat(g, cx, cy, boat.heading, { shadow: true });
+  if (started) drawBoat(g, cx, cy, boat.heading, { shadow: true });
   drawSonar();
   g.restore();
   if (vignette) g.drawImage(vignette, 0, 0, W, H);
@@ -1133,7 +1133,7 @@ async function takePhoto() {
     if (cardUrl) URL.revokeObjectURL(cardUrl);
     cardUrl = cardBlob ? URL.createObjectURL(cardBlob) : card.toDataURL('image/jpeg', 0.92);
     cardName = `deepshadow_${pad(rec.logNo, 4)}_${sp.id}.jpg`;
-    shareText = `深海で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m（${area}／水深${depth}m）\n#DEEPSHADOW #深海の観測者`;
+    shareText = `深海で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m（${area}／水深${depth}m）\n#DEEPSHADOW`;
     $<HTMLImageElement>('cardImg').src = cardUrl;
     const lines = [`観測記録 #${pad(rec.logNo, 4)}`, `${sp.name} ／ 推定 ${subj.size.toFixed(1)}m`];
     if (rec.isNew) lines.push('図鑑に新しく登録されました。');
@@ -1185,7 +1185,7 @@ window.addEventListener('keydown', (e) => {
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   if (k === 'escape') return closeModal();
   if (!started) {
-    if (k === 'enter' || k === ' ') startGame();
+    if (k === 'enter' || k === ' ') startGame(true);
     return;
   }
   if (e.repeat) return;
@@ -1276,15 +1276,48 @@ document.addEventListener('visibilitychange', () => {
   else if (started) sound.resume();
 });
 
-function startGame() {
+function startGame(withSound = true) {
   if (started) return;
   started = true;
+  sound.setMuted(!withSound);
+  $('muteBtn').textContent = withSound ? 'SOUND ON' : 'SOUND OFF';
   sound.start();
-  $('start').hidden = true;
+  // drop the decorative title-screen shadow so it can't be photographed
+  creatures.length = 0;
+  const st = $('start');
+  st.classList.add('leaving');
+  document.body.classList.add('playing');
+  window.setTimeout(() => (st.hidden = true), 1400);
   updateDexCount();
-  window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 600);
+  window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 1600);
 }
-$('startBtn').addEventListener('click', startGame);
+$('startSound').addEventListener('click', () => startGame(true));
+$('startMute').addEventListener('click', () => startGame(false));
+
+// ---- title screen: a huge shadow drifts slowly beneath the empty sea
+let titleGap = 1.5;
+function titleUpdate(dt: number) {
+  for (let i = creatures.length - 1; i >= 0; i--) {
+    creatures[i].update(dt);
+    if (creatures[i].phase === 'dead') creatures.splice(i, 1);
+  }
+  if (creatures.length) return;
+  titleGap -= dt;
+  if (titleGap > 0) return;
+  titleGap = 3;
+  const id = pick<SpeciesId>(['serpent', 'whale', 'plesio', 'serpent']);
+  const def = specById(id);
+  const size = def.max * rand(0.8, 1);
+  const hd = rand(-0.5, 0.5) + (Math.random() < 0.5 ? 0 : Math.PI);
+  const back = size * 0.5 + 30;
+  const c = new Creature(def, size, boat.x - Math.cos(hd) * back, boat.y - Math.sin(hd) * back + rand(-15, 15), hd);
+  c.speed = def.speed * 0.7;
+  c.riseT = 6;
+  c.life = 14;
+  c.sinkT = 6;
+  c.preroll(4);
+  creatures.push(c);
+}
 
 // ===========================================================================
 // loop
@@ -1299,7 +1332,10 @@ function frame(now: number) {
   if (modal) return;
   try {
     if (started) update(dt);
-    else time += dt;
+    else {
+      time += dt;
+      titleUpdate(dt);
+    }
     render();
     updateHud(dt);
   } catch (err) {
@@ -1319,7 +1355,7 @@ requestAnimationFrame(frame);
 // dev helper (npm run dev only): ?spawn=serpent starts immediately with that creature in view
 const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).get('spawn') as SpeciesId | null;
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
-  startGame();
+  startGame(true);
   const c = spawn(dbg, fwd(20).x, fwd(20).y, 'debug');
   c.emerge = 1;
   c.phase = 'swim';
