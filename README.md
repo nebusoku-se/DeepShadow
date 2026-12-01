@@ -50,3 +50,5 @@ ID: `ray` `shark` `whale` `squid` `octopus` `serpent` `plesio`
 
 `main` に push すると GitHub Actions（`.github/workflows/deploy.yml`）がビルドして GitHub Pages に公開します。
 初回のみ、リポジトリの Settings → Pages → Build and deployment → Source を **GitHub Actions** にしてください。
+
+OGP画像（`public/og.png`）は `npm run dev` 中に `http://localhost:5173/tools/og-maker.html` を 1200×630 で開くと再生成できます（ゲームと同じ描画コードで合成）。

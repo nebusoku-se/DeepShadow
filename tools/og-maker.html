@@ -1,0 +1,194 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+JP:wght@500;700;900&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      html, body { margin: 0; background: #000; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c" width="1200" height="630"></canvas>
+    <script type="module">
+      import { Creature, specById, tracePolys } from '/src/creatures.ts';
+      import { drawBoat } from '/src/boat.ts';
+      import { seeded } from '/src/util.ts';
+
+      const W = 1200, H = 630;
+      const g = document.getElementById('c').getContext('2d');
+      const MONO = '"JetBrains Mono", monospace';
+      const JP = '"Noto Sans JP", sans-serif';
+      const txt = 'DEEP SHADOW OBSERVATION PROGRAM 深海の観測者 海に、巨大な何かがいる。 無料ブラウザ観測ゲーム REC 0123456789:';
+      await Promise.all([`700 90px ${MONO}`, `400 20px ${MONO}`, `700 30px ${JP}`, `500 20px ${JP}`, `900 30px ${JP}`].map((f) => document.fonts.load(f, txt)));
+
+      const rnd = seeded(7);
+      // ---- sea
+      const bg = g.createRadialGradient(840, 300, 40, 760, 320, 820);
+      bg.addColorStop(0, '#2b6f86');
+      bg.addColorStop(0.35, '#1a4a63');
+      bg.addColorStop(0.75, '#0d2638');
+      bg.addColorStop(1, '#060f19');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, W, H);
+
+      const PPM = 5.2; // px per meter
+      // ---- serpent shadow
+      const sp = new Creature({ ...specById('serpent'), wobAmp: 0.95, wobFreq: 0.5 }, 132, 0, 0, -0.3);
+      sp.t = 2;
+      sp.preroll(22);
+      let cx = 0, cy = 0;
+      for (const p of sp.pts) { cx += p.x; cy += p.y; }
+      cx /= sp.pts.length; cy /= sp.pts.length;
+      g.save();
+      g.translate(790, 330);
+      g.scale(PPM, PPM);
+      g.translate(-cx, -cy);
+      for (const [inf, a] of [[4.5, 0.14], [2.2, 0.2], [0, 0.42]]) {
+        tracePolys(g, sp.polys(inf));
+        g.fillStyle = `rgba(2,9,20,${a})`;
+        g.fill();
+      }
+      g.restore();
+
+      // ---- surface squiggles
+      g.strokeStyle = '#d4eef6';
+      g.lineCap = 'round';
+      g.lineWidth = 1;
+      for (let n = 0; n < 90; n++) {
+        const x = rnd() * W, y = rnd() * H, len = 14 + rnd() * 50, ph = rnd() * 10;
+        g.globalAlpha = 0.05 + rnd() * 0.1;
+        g.beginPath();
+        for (let k = 0; k <= 10; k++) {
+          const u = k / 10;
+          const px = x + (u - 0.5) * len;
+          const py = y + Math.sin(u * 7.5 + ph) * 1.8 * Math.sin(u * Math.PI);
+          k ? g.lineTo(px, py) : g.moveTo(px, py);
+        }
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+
+      // ---- boat, wake, light
+      const bx = 820, by = 345, ha = -Math.PI / 2 + 0.35;
+      const fx = Math.cos(ha), fy = Math.sin(ha), nx = -fy, ny = fx;
+      for (const side of [-1, 1]) {
+        g.beginPath();
+        for (let k = 0; k <= 40; k++) {
+          const d = 5 + k * 1.6;
+          const lat = side * (1.4 + k * 0.08) + Math.sin(k * 0.9) * 0.15;
+          const x = bx + (-fx * d + nx * lat) * PPM;
+          const y = by + (-fy * d + ny * lat) * PPM;
+          k ? g.lineTo(x, y) : g.moveTo(x, y);
+        }
+        const wg = g.createLinearGradient(bx, by, bx - fx * 70 * PPM, by - fy * 70 * PPM);
+        wg.addColorStop(0, 'rgba(235,248,252,0.7)');
+        wg.addColorStop(1, 'rgba(235,248,252,0)');
+        g.strokeStyle = wg;
+        g.lineWidth = 2.4;
+        g.stroke();
+      }
+      const lx = bx + fx * 5 * PPM, ly = by + fy * 5 * PPM;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      for (const [range, half, a0] of [[64, 0.42, 0.3], [48, 0.24, 0.22]]) {
+        const r = range * PPM;
+        const rg = g.createRadialGradient(lx, ly, 0, lx, ly, r);
+        rg.addColorStop(0, `rgba(255,214,140,${a0})`);
+        rg.addColorStop(0.45, `rgba(240,190,110,${a0 * 0.45})`);
+        rg.addColorStop(1, 'rgba(220,170,90,0)');
+        g.fillStyle = rg;
+        g.beginPath();
+        g.moveTo(lx, ly);
+        g.arc(lx, ly, r, ha - half, ha + half);
+        g.closePath();
+        g.fill();
+      }
+      g.restore();
+      // bubbles in the light
+      g.strokeStyle = 'rgba(215,242,250,0.55)';
+      g.lineWidth = 1;
+      for (let n = 0; n < 26; n++) {
+        const d = 12 + rnd() * 45, s = (rnd() - 0.5) * d * 0.6;
+        const x = lx + (fx * d + nx * s) * PPM, y = ly + (fy * d + ny * s) * PPM;
+        g.beginPath();
+        g.arc(x, y, 1 + rnd() * 3, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.save();
+      g.translate(bx, by);
+      g.scale(PPM, PPM);
+      drawBoat(g, 0, 0, ha, { shadow: true });
+      g.restore();
+
+      // ---- left fade for legibility + vignette
+      const lf = g.createLinearGradient(0, 0, 620, 0);
+      lf.addColorStop(0, 'rgba(4,11,19,0.88)');
+      lf.addColorStop(0.6, 'rgba(4,11,19,0.45)');
+      lf.addColorStop(1, 'rgba(4,11,19,0)');
+      g.fillStyle = lf;
+      g.fillRect(0, 0, W, H);
+      const vg = g.createRadialGradient(W / 2, H / 2, 250, W / 2, H / 2, 720);
+      vg.addColorStop(0, 'rgba(2,8,16,0)');
+      vg.addColorStop(1, 'rgba(2,8,16,0.55)');
+      g.fillStyle = vg;
+      g.fillRect(0, 0, W, H);
+
+      // ---- finder frame
+      g.strokeStyle = 'rgba(200,235,245,0.55)';
+      g.lineWidth = 2;
+      const m = 28, bl = 34;
+      for (const [sx, sy] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        const x = sx ? W - m : m, y = sy ? H - m : m, dx = sx ? -1 : 1, dy = sy ? -1 : 1;
+        g.beginPath();
+        g.moveTo(x, y + dy * bl);
+        g.lineTo(x, y);
+        g.lineTo(x + dx * bl, y);
+        g.stroke();
+      }
+      g.fillStyle = '#ff4a3d';
+      g.shadowColor = 'rgba(255,60,40,0.8)';
+      g.shadowBlur = 10;
+      g.beginPath();
+      g.arc(W - 128, 62, 7, 0, Math.PI * 2);
+      g.fill();
+      g.font = `700 24px ${MONO}`;
+      g.textBaseline = 'middle';
+      g.fillText('REC', W - 114, 63);
+      g.shadowBlur = 0;
+
+      // ---- title
+      g.textBaseline = 'alphabetic';
+      g.fillStyle = 'rgba(160,200,215,0.85)';
+      g.font = `400 18px ${MONO}`;
+      g.letterSpacing = '8px';
+      g.fillText('OBSERVATION PROGRAM', 80, 205);
+      g.letterSpacing = '6px';
+      g.fillStyle = '#eef6f9';
+      g.shadowColor = 'rgba(0,0,0,0.5)';
+      g.shadowBlur = 16;
+      g.font = `700 84px ${MONO}`;
+      g.fillText('DEEP', 74, 292);
+      g.fillText('SHADOW', 74, 378);
+      g.shadowBlur = 0;
+      g.letterSpacing = '14px';
+      g.fillStyle = '#b9d4de';
+      g.font = `700 30px ${JP}`;
+      g.fillText('深海の観測者', 80, 432);
+      g.letterSpacing = '2px';
+      g.fillStyle = '#d7e8ee';
+      g.font = `500 22px ${JP}`;
+      g.fillText('海に、巨大な何かがいる。', 80, 488);
+      g.fillStyle = '#e2b866';
+      g.font = `500 18px ${JP}`;
+      g.fillText('無料ブラウザ観測ゲーム', 80, 540);
+      g.fillStyle = 'rgba(226,184,102,0.7)';
+      g.fillRect(80, 508, 40, 2);
+
+      document.title = 'done';
+    </script>
+  </body>
+</html>
