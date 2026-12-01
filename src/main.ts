@@ -1258,17 +1258,25 @@ $('muteBtn').addEventListener('click', () => {
 });
 const fsBtn = $('fsBtn');
 if (!document.documentElement.requestFullscreen) fsBtn.hidden = true;
-fsBtn.addEventListener('click', async () => {
+/**
+ * Fullscreen + landscape lock. Works on Android browsers; iOS Safari has no
+ * orientation lock, so there the game simply runs in whatever orientation the
+ * phone is held (portrait layout is supported).
+ */
+async function enterFullscreenLandscape() {
+  const el = document.documentElement;
+  if (!el.requestFullscreen || document.fullscreenElement) return;
   try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else {
-      await document.documentElement.requestFullscreen();
-      const so = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-      await so.lock?.('landscape').catch(() => {});
-    }
+    await el.requestFullscreen({ navigationUI: 'hide' });
+    const so = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+    await so.lock?.('landscape');
   } catch {
-    /* not allowed */
+    /* not supported / not allowed */
   }
+}
+fsBtn.addEventListener('click', () => {
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  else void enterFullscreenLandscape();
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('visibilitychange', () => {
@@ -1279,6 +1287,8 @@ document.addEventListener('visibilitychange', () => {
 function startGame(withSound = true) {
   if (started) return;
   started = true;
+  // on touch devices go fullscreen + landscape right away (must run inside the tap)
+  if (window.matchMedia('(pointer: coarse)').matches) void enterFullscreenLandscape();
   sound.setMuted(!withSound);
   $('muteBtn').textContent = withSound ? 'SOUND ON' : 'SOUND OFF';
   sound.start();

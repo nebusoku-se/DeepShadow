@@ -715,14 +715,58 @@ body.playing #hud {
   opacity: 1;
   visibility: visible;
 }
-#rotate {
-  display: none;
-  z-index: 30;
-  font-family: var(--jp);
-  color: var(--ink);
+
+/* ---------- portrait layout (phones held upright) ---------- */
+.film-title span {
+  display: inline-block;
 }
-@media (orientation: portrait) and (pointer: coarse) {
-  #rotate {
-    display: flex;
+@media (orientation: portrait) {
+  .film-title {
+    font-size: clamp(34px, 13vw, 96px);
+    line-height: 1.15;
+  }
+  .film-title span {
+    display: block;
+  }
+  .tagline {
+    margin-top: clamp(22px, 4vh, 40px);
+    font-size: clamp(12px, 3.6vw, 18px);
+  }
+  .choice {
+    font-size: clamp(12px, 3.5vw, 15px);
+  }
+  .title-screen .bar {
+    height: 8vh;
+  }
+  .sound-choice {
+    bottom: calc(8vh + clamp(24px, 7vh, 64px));
+  }
+
+  /* items stack up the right edge, label to the left of each button */
+  #br {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+  }
+  .item {
+    flex-direction: row-reverse;
+    gap: 8px;
+  }
+  .lbl {
+    align-items: flex-end;
+    text-align: right;
+  }
+  .ibtn {
+    width: clamp(46px, 13vmin, 60px);
+  }
+  .cbtn {
+    width: clamp(72px, 21vmin, 96px);
+  }
+  #stick {
+    width: clamp(120px, 34vmin, 170px);
+  }
+  #toast {
+    top: calc(var(--sa-t) + 240px);
+    max-width: 84vw;
   }
 }
