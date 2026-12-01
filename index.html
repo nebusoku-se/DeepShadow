@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b1a28" />
+    <title>DEEP SHADOW / 深海の観測者</title>
+    <meta name="description" content="海に、巨大な何かがいる。無料ブラウザ観測ゲーム「DEEP SHADOW」" />
+    <meta property="og:title" content="DEEP SHADOW / 深海の観測者" />
+    <meta property="og:description" content="海に、巨大な何かがいる。無料ブラウザ観測ゲーム" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b1a28'/%3E%3Cpath d='M16 5 L21 14 L20 26 L12 26 L11 14 Z' fill='%23e9eef0'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="sea"></canvas>
+
+      <div id="hud">
+        <div id="tl">
+          <button id="mapBtn" class="panel" aria-label="海図を開く"><canvas id="minimap" width="240" height="240"></canvas></button>
+          <div id="status" class="panel">
+            <div><span class="k">AREA</span><span id="sArea" class="v">B2</span></div>
+            <div><span class="k">DEPTH</span><span id="sDepth" class="v">--m</span></div>
+            <div><span class="k">BEARING</span><span id="sBear" class="v">N</span></div>
+            <div><span class="k">SPEED</span><span id="sSpd" class="v">0.0kn</span></div>
+          </div>
+          <button id="dexBtn" class="panel line-btn"><span>図鑑</span><span id="dexCount" class="v">0/7</span></button>
+        </div>
+
+        <div id="tr">
+          <button id="muteBtn" class="panel small-btn" aria-label="サウンド切替">SOUND ON</button>
+          <button id="fsBtn" class="panel small-btn" aria-label="全画面">FULL</button>
+        </div>
+
+        <div id="toast" aria-live="polite"></div>
+
+        <div id="stick" aria-label="移動スティック"><div id="knob"></div></div>
+
+        <div id="br">
+          <div class="item">
+            <button id="lightBtn" class="ibtn toggle" aria-pressed="false" aria-label="ライト">
+              <svg viewBox="0 0 32 32"><path d="M9 12h7l9-6v20l-9-6H9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 16h2" stroke="currentColor" stroke-width="1.6"/></svg>
+            </button>
+            <span class="lbl">LIGHT<small>ライト</small></span>
+          </div>
+          <div class="item">
+            <button id="baitBtn" class="ibtn" aria-label="餌">
+              <svg viewBox="0 0 32 32"><path d="M5 16c4-6 12-7 17-2l5-4v12l-5-4c-5 5-13 4-17-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="15" r="1.2" fill="currentColor"/></svg>
+            </button>
+            <span class="lbl">BAIT<small>餌</small></span>
+          </div>
+          <div class="item">
+            <button id="sonarBtn" class="ibtn" aria-label="音">
+              <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="2.5" fill="currentColor"/><circle cx="16" cy="16" r="7" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3"/></svg>
+            </button>
+            <span class="lbl">SONAR<small>音</small></span>
+          </div>
+          <div class="item cam">
+            <button id="camBtn" class="cbtn" aria-label="撮影">
+              <svg viewBox="0 0 32 32"><path d="M5 10h5l2-3h8l2 3h5v14H5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="16" cy="17" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+              <span>CAMERA</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="keysHint">WASD/矢印 移動 ・ 1 ライト ・ 2 餌 ・ 3 音 ・ SPACE 撮影 ・ M 海図 ・ Z 図鑑</div>
+      </div>
+
+      <div id="flash"></div>
+
+      <!-- sea chart -->
+      <div id="chartModal" class="modal" hidden>
+        <div class="sheet chart-sheet">
+          <header><h2>SEA CHART <small>海図</small></h2><button class="close" data-close>CLOSE</button></header>
+          <canvas id="chartCv" width="900" height="900"></canvas>
+          <div class="legend">
+            <span>20m</span><i></i><span>300m</span><i class="deep"></i><span>1000m+</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- encyclopedia -->
+      <div id="dexModal" class="modal" hidden>
+        <div class="sheet dex-sheet">
+          <header>
+            <h2>観測図鑑 <small>FIELD GUIDE</small> <span id="dexRate" class="rate">0/7</span></h2>
+            <button class="close" data-close>CLOSE</button>
+          </header>
+          <div id="dexList"></div>
+          <footer><button id="resetBtn" class="text-btn">記録をリセット</button></footer>
+        </div>
+      </div>
+
+      <!-- observation card -->
+      <div id="cardModal" class="modal" hidden>
+        <div class="sheet card-sheet">
+          <img id="cardImg" alt="観測記録カード" />
+          <div class="card-side">
+            <p id="cardMsg" class="card-msg"></p>
+            <button id="shareBtn" class="act primary">シェアする</button>
+            <button id="saveBtn" class="act">画像を保存</button>
+            <button id="xBtn" class="act">X で投稿</button>
+            <button class="act ghost" data-close>航行に戻る</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="start" class="overlay">
+        <div class="start-inner">
+          <p class="eyebrow">OBSERVATION PROGRAM</p>
+          <h1>DEEP SHADOW</h1>
+          <p class="sub">深海の観測者</p>
+          <p class="lead">この海には、巨大な「何か」がいる。<br />船を進め、気配を探し、その影を記録せよ。</p>
+          <button id="startBtn" class="act primary">出航する</button>
+          <p class="note">サウンドあり ・ 横画面推奨 ・ 襲われることはありません</p>
+        </div>
+      </div>
+
+      <div id="rotate" class="overlay">
+        <div class="start-inner">
+          <svg viewBox="0 0 64 64" width="64" height="64"><rect x="20" y="8" width="24" height="44" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 40a24 24 0 0 0 20 16" fill="none" stroke="currentColor" stroke-width="2"/><path d="M26 52l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <p>端末を横向きにしてください</p>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

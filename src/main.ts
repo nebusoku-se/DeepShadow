@@ -1,0 +1,1332 @@
+import './style.css';
+import {
+  WORLD, CELL, VIEW_M, TAU, clamp, rand, pick, wrap, wrapDelta, torusDist, angleDiff, areaOf, bearingOf, hash2, seeded, pad,
+  type Vec,
+} from './util';
+import { depthAt, zoneOf, makeSeaTexture, makeChart, TEXN, LM, LANDMARKS, PILLAR_PTS, COLLIDERS, BUOY_R, WRECK_ANGLE, type Landmark } from './world';
+import { SPECIES, Creature, specById, tracePolys, type SpeciesId } from './creatures';
+import { Sound } from './audio';
+import { getSave, record, resetSave, foundCount } from './store';
+import { buildCard } from './card';
+import { drawBoat } from './boat';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// ===========================================================================
+// canvas
+// ===========================================================================
+const cv = $<HTMLCanvasElement>('sea');
+const g = cv.getContext('2d', { alpha: false })!;
+let W = 0, H = 0, DPR = 1, PPM = 4;
+let vignette: HTMLCanvasElement | null = null;
+
+const seaTex = makeSeaTexture();
+const chart = makeChart(480);
+
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  cv.width = Math.round(W * DPR);
+  cv.height = Math.round(H * DPR);
+  PPM = Math.min(W, H) / VIEW_M;
+  vignette = document.createElement('canvas');
+  vignette.width = Math.max(1, Math.round(W / 2));
+  vignette.height = Math.max(1, Math.round(H / 2));
+  const vg = vignette.getContext('2d')!;
+  const r = Math.hypot(vignette.width, vignette.height) / 2;
+  const grd = vg.createRadialGradient(vignette.width / 2, vignette.height / 2, r * 0.35, vignette.width / 2, vignette.height / 2, r);
+  grd.addColorStop(0, 'rgba(2,8,16,0)');
+  grd.addColorStop(1, 'rgba(2,8,16,0.6)');
+  vg.fillStyle = grd;
+  vg.fillRect(0, 0, vignette.width, vignette.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const sound = new Sound();
+
+// ===========================================================================
+// state
+// ===========================================================================
+const MAX_SPEED = 20; // m/s -> one lap of the 1000m torus in ~50s
+const TURN = 1.9;
+const BOAT_R = 3.2;
+
+const boat = { x: CELL * 1.45, y: CELL * 1.55, heading: -Math.PI / 4, speed: 0 };
+let time = 0;
+let started = false;
+let modal: HTMLElement | null = null;
+let light = false;
+
+interface Wake { x: number; y: number; a: number; t: number; s: number }
+const wake: Wake[] = [];
+let wakeAcc = 0;
+
+type PKind = 'bubble' | 'ripple' | 'bait';
+interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; r: number; kind: PKind }
+const parts: Particle[] = [];
+const sonars: { x: number; y: number; t: number }[] = [];
+
+const creatures: Creature[] = [];
+const pending: { id: SpeciesId; at: number; x: number; y: number; trig: string }[] = [];
+const cooldown: Partial<Record<SpeciesId, number>> = {};
+let rayTimer = rand(4, 8);
+let baitPos: Vec = { x: 0, y: 0 };
+let wreckSoundAt = -99, wreckBaitAt = -99;
+const lightAcc = { buoy: 0, vent: 0 };
+let lastBait = -9, lastSonar = -9;
+let lastArea = '';
+const lmInside = new Set<string>();
+
+// ===========================================================================
+// helpers
+// ===========================================================================
+const dist = (x: number, y: number) => torusDist(boat.x, boat.y, x, y);
+const near = (lm: Landmark, r: number) => dist(lm.x, lm.y) < r;
+const fwd = (d: number, side = 0): Vec => ({
+  x: boat.x + Math.cos(boat.heading) * d - Math.sin(boat.heading) * side,
+  y: boat.y + Math.sin(boat.heading) * d + Math.cos(boat.heading) * side,
+});
+/** nearest unwrapped copy of a world point relative to the boat */
+const rel = (x: number, y: number): Vec => ({ x: boat.x + wrapDelta(x - boat.x), y: boat.y + wrapDelta(y - boat.y) });
+
+let toastTimer = 0;
+function toast(msg: string, dur = 2.8) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove('show'), dur * 1000);
+}
+
+function addParticle(kind: PKind, x: number, y: number, max: number, r = 0, vx = 0, vy = 0) {
+  if (parts.length > 500) parts.shift();
+  parts.push({ x, y, vx, vy, life: 0, max, r, kind });
+}
+function bubbleBurst(x: number, y: number, n: number, spread: number) {
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, TAU);
+    const d = Math.sqrt(Math.random()) * spread;
+    addParticle('bubble', x + Math.cos(a) * d, y + Math.sin(a) * d, rand(0.8, 2.2), rand(0.25, 0.9));
+  }
+}
+
+// ===========================================================================
+// encounters
+// ===========================================================================
+const busy = (id: SpeciesId) =>
+  creatures.some((c) => c.def.id === id) || pending.some((p) => p.id === id) || (cooldown[id] ?? -1) > time;
+
+function trigger(id: SpeciesId, x: number, y: number, trig: string, msg = '— 深部に大きな反応 —') {
+  if (busy(id)) return false;
+  pending.push({ id, at: time + 2.6, x, y, trig });
+  cooldown[id] = time + 30;
+  bubbleBurst(x, y, 26, 18);
+  addParticle('ripple', x, y, 3.5, 2);
+  sound.swell();
+  toast(msg);
+  return true;
+}
+
+function spawn(id: SpeciesId, px: number, py: number, trig: string) {
+  const def = specById(id);
+  const size = Math.round((def.min + (def.max - def.min) * Math.pow(Math.random(), 1.4)) * 10) / 10;
+  const p = rel(px, py);
+  const side = Math.random() < 0.5 ? 1 : -1;
+  let hx = p.x, hy = p.y, hd = rand(0, TAU);
+  let c: Creature;
+  switch (id) {
+    case 'ray': {
+      const a = rand(0, TAU);
+      const r0 = trig === 'debug' ? 20 : 125;
+      hx = boat.x + Math.cos(a) * r0;
+      hy = boat.y + Math.sin(a) * r0;
+      hd = a + Math.PI + rand(-0.25, 0.25);
+      c = new Creature(def, size, hx, hy, hd);
+      c.riseT = 3;
+      c.life = 60;
+      break;
+    }
+    case 'shark': {
+      const a = rand(0, TAU);
+      hx = p.x + Math.cos(a) * 85;
+      hy = p.y + Math.sin(a) * 85;
+      hd = a + Math.PI;
+      c = new Creature(def, size, hx, hy, hd);
+      c.target = { x: p.x, y: p.y };
+      c.turnRate = 0.9;
+      c.riseT = 6;
+      c.life = 24;
+      break;
+    }
+    case 'whale': {
+      hd = boat.heading + (side * Math.PI) / 2 + rand(-0.3, 0.3);
+      const f = fwd(32);
+      hx = f.x - Math.cos(hd) * size * 0.25;
+      hy = f.y - Math.sin(hd) * size * 0.25;
+      c = new Creature(def, size, hx, hy, hd);
+      c.riseT = 6;
+      c.life = 24;
+      sound.call('whale');
+      break;
+    }
+    case 'squid': {
+      const f = fwd(62, rand(-15, 15));
+      hx = f.x;
+      hy = f.y;
+      hd = Math.atan2(boat.y - hy, boat.x - hx) + rand(-0.3, 0.3);
+      c = new Creature(def, size, hx, hy, hd);
+      c.target = fwd(14);
+      c.riseT = 4;
+      c.life = 18;
+      c.fleeAt = 12;
+      break;
+    }
+    case 'octopus': {
+      const f = fwd(14);
+      hx = f.x;
+      hy = f.y;
+      c = new Creature(def, size, hx, hy, hd);
+      c.riseT = 6;
+      c.life = 22;
+      break;
+    }
+    case 'serpent': {
+      hd = boat.heading + (side * Math.PI) / 2 + rand(-0.4, 0.4);
+      hx = p.x + Math.cos(hd) * 12;
+      hy = p.y + Math.sin(hd) * 12;
+      c = new Creature(def, size, hx, hy, hd);
+      c.riseT = 5;
+      c.life = 26;
+      c.sinkT = 6;
+      sound.call('deep');
+      break;
+    }
+    case 'plesio':
+    default: {
+      c = new Creature(def, size, hx, hy, hd);
+      c.riseT = 6;
+      c.life = 22;
+      sound.call('eerie');
+      break;
+    }
+  }
+  c.trigger = trig;
+  c.preroll(id === 'serpent' ? 3 : 1.5);
+  creatures.push(c);
+  return c;
+}
+
+function inCone(x: number, y: number, range = 62, half = 0.45) {
+  const bow = fwd(5);
+  const dx = wrapDelta(x - bow.x);
+  const dy = wrapDelta(y - bow.y);
+  const d = Math.hypot(dx, dy);
+  return d < range && Math.abs(angleDiff(boat.heading, Math.atan2(dy, dx))) < half;
+}
+
+// ===========================================================================
+// actions
+// ===========================================================================
+function toggleLight() {
+  if (!started || modal) return;
+  light = !light;
+  sound.click(light);
+  const b = $('lightBtn');
+  b.setAttribute('aria-pressed', String(light));
+}
+
+function dropBait() {
+  if (!started || modal || time - lastBait < 0.6) return;
+  lastBait = time;
+  const s = fwd(-5);
+  baitPos = { x: wrap(s.x), y: wrap(s.y) };
+  for (let i = 0; i < 46; i++) {
+    const a = rand(0, TAU);
+    const sp = rand(0.3, 2.2);
+    addParticle('bait', s.x + rand(-1.5, 1.5), s.y + rand(-1.5, 1.5), rand(8, 13), rand(0.2, 0.45), Math.cos(a) * sp, Math.sin(a) * sp);
+  }
+  for (let i = 0; i < 3; i++) addParticle('ripple', s.x + rand(-2, 2), s.y + rand(-2, 2), 3 + i, 1 + i);
+  sound.splash();
+  pulse('baitBtn');
+
+  const area = areaOf(boat.x, boat.y);
+  let reacted = false;
+  if (area === 'A3' || area === 'B3') reacted = trigger('shark', baitPos.x, baitPos.y, '餌', '— 餌の匂いに、何かが近づいてくる —');
+  if (near(LM.wreck, 95)) {
+    wreckBaitAt = time;
+    if (time - wreckSoundAt < 25) reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、無数の何かが蠢く —') || reacted;
+    else if (!busy('octopus')) toast('…難破船の影の下で、何かが身じろぎした');
+  }
+  if (!reacted && !near(LM.wreck, 95)) toast('餌を撒いた', 1.6);
+}
+
+function emitSonar() {
+  if (!started || modal || time - lastSonar < 1.2) return;
+  lastSonar = time;
+  sonars.push({ x: boat.x, y: boat.y, t: 0 });
+  sound.ping();
+  pulse('sonarBtn');
+  let reacted = false;
+  const depth = depthAt(boat.x, boat.y);
+  const nearAny = LANDMARKS.some((l) => near(l, 120));
+  if (near(LM.pillars, 55)) {
+    reacted = trigger('plesio', LM.pillars.x, LM.pillars.y, '音', '— 岩柱の間で、音が異質に反響する —');
+  } else if (near(LM.wreck, 95)) {
+    wreckSoundAt = time;
+    if (time - wreckBaitAt < 25) reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、無数の何かが蠢く —');
+    else if (!busy('octopus')) {
+      toast('…音が難破船に吸い込まれた。何かが聞いている');
+      reacted = true;
+    }
+  } else if (depth >= 90 && depth <= 460 && !nearAny) {
+    reacted = trigger('whale', boat.x, boat.y, '音', '— 低い響きが、返ってくる —');
+  }
+  if (!reacted) window.setTimeout(() => toast('SONAR ─ 反応なし', 1.6), 1300);
+}
+
+function pulse(id: string) {
+  const el = $(id);
+  el.classList.add('pulse');
+  window.setTimeout(() => el.classList.remove('pulse'), 160);
+}
+
+// ===========================================================================
+// update
+// ===========================================================================
+const keys = new Set<string>();
+const stick = { id: -1, x: 0, y: 0, mag: 0 };
+
+function update(dt: number) {
+  time += dt;
+
+  // ---- steering
+  let target = 0;
+  const kU = keys.has('w') || keys.has('arrowup');
+  const kD = keys.has('s') || keys.has('arrowdown');
+  const kL = keys.has('a') || keys.has('arrowleft');
+  const kR = keys.has('d') || keys.has('arrowright');
+  if (stick.mag > 0.1) {
+    const want = Math.atan2(stick.y, stick.x);
+    const d = angleDiff(boat.heading, want);
+    boat.heading += clamp(d, -TURN * dt, TURN * dt);
+    target = MAX_SPEED * stick.mag * clamp(Math.cos(d) * 0.75 + 0.35, 0.2, 1);
+  } else {
+    boat.heading += ((kR ? 1 : 0) - (kL ? 1 : 0)) * TURN * dt;
+    target = kU ? MAX_SPEED : kD ? -5 : 0;
+  }
+  const rate = Math.abs(target) > Math.abs(boat.speed) ? 0.8 : 1.3;
+  boat.speed += (target - boat.speed) * Math.min(1, rate * dt);
+  boat.x += Math.cos(boat.heading) * boat.speed * dt;
+  boat.y += Math.sin(boat.heading) * boat.speed * dt;
+
+  // stress-free collision: slide around pillars / buoy
+  for (const c of COLLIDERS) {
+    const dx = wrapDelta(boat.x - c.x);
+    const dy = wrapDelta(boat.y - c.y);
+    const d = Math.hypot(dx, dy);
+    const min = c.r + BOAT_R;
+    if (d < min && d > 1e-3) {
+      boat.x += (dx / d) * (min - d);
+      boat.y += (dy / d) * (min - d);
+    }
+  }
+  boat.x = wrap(boat.x);
+  boat.y = wrap(boat.y);
+
+  // ---- wake
+  wakeAcc += dt;
+  if (wakeAcc > 0.05) {
+    wakeAcc = 0;
+    if (Math.abs(boat.speed) > 1.2) {
+      const s = fwd(-4.6);
+      wake.push({ x: s.x, y: s.y, a: boat.heading, t: time, s: Math.abs(boat.speed) });
+    }
+  }
+  while (wake.length && time - wake[0].t > 3.6) wake.shift();
+
+  // ---- light-driven triggers
+  if (light) {
+    lightAcc.buoy = near(LM.buoy, 75) ? lightAcc.buoy + dt : 0;
+    lightAcc.vent = near(LM.vent, 85) && (inCone(LM.vent.x, LM.vent.y, 75, 0.55) || near(LM.vent, 26)) ? lightAcc.vent + dt : 0;
+    if (lightAcc.buoy > 1.6) {
+      lightAcc.buoy = 0;
+      const f = fwd(40);
+      trigger('squid', f.x, f.y, 'ライト', '— 光の先に、細長い影が寄ってくる —');
+    }
+    if (lightAcc.vent > 1.6) {
+      lightAcc.vent = 0;
+      trigger('serpent', LM.vent.x, LM.vent.y, 'ライト', '— 穴の底で、何かが光に気づいた —');
+    }
+  } else {
+    lightAcc.buoy = lightAcc.vent = 0;
+  }
+
+  // ---- pending emergences
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const p = pending[i];
+    if (Math.random() < dt * 14) bubbleBurst(p.x, p.y, 1, 16);
+    if (time >= p.at) {
+      pending.splice(i, 1);
+      spawn(p.id, p.x, p.y, p.trig);
+    }
+  }
+
+  // ---- wandering ray in the shallows
+  const area = areaOf(boat.x, boat.y);
+  if (['A1', 'B1', 'A2', 'B2'].includes(area) && !busy('ray')) {
+    rayTimer -= dt;
+    if (rayTimer <= 0) {
+      spawn('ray', boat.x, boat.y, '徘徊');
+      cooldown.ray = time + 12;
+      rayTimer = rand(5, 10);
+    }
+  }
+
+  // ---- creatures
+  let rumble = 0;
+  for (let i = creatures.length - 1; i >= 0; i--) {
+    const c = creatures[i];
+    c.update(dt);
+    const dh = dist(c.head.x, c.head.y);
+    const dtl = dist(c.tail.x, c.tail.y);
+    if (c.phase === 'dead' || (Math.min(dh, dtl) > 280 && c.age > 6)) {
+      creatures.splice(i, 1);
+      continue;
+    }
+    if (c.def.id === 'ray' && c.phase === 'swim' && c.age > 12 && Math.min(dh, dtl) > 150) c.phase = 'sink';
+    const v = c.vis;
+    const prox = clamp(1 - Math.min(dh, dtl) / 160, 0, 1);
+    rumble = Math.max(rumble, prox * v * (c.size / 60 + 0.3));
+    // presence: faint bubbles + unnatural ripples above the body
+    if (v > 0.1 && prox > 0) {
+      if (Math.random() < dt * 2.2 * v) {
+        const q = c.pts[Math.floor(Math.random() * c.pts.length)];
+        bubbleBurst(q.x, q.y, 1, c.size * 0.08);
+      }
+      if (Math.random() < dt * 0.6 * v) addParticle('ripple', c.head.x, c.head.y, rand(2.5, 4), 1.5);
+    }
+  }
+  for (const p of pending) rumble = Math.max(rumble, 0.5 * clamp(1 - dist(p.x, p.y) / 150, 0, 1));
+
+  // ---- landmark ambience
+  const dv = dist(LM.vent.x, LM.vent.y);
+  if (dv < 220 && Math.random() < dt * 9) {
+    const a = rand(0, TAU);
+    const d = Math.sqrt(Math.random()) * 15;
+    addParticle('bubble', LM.vent.x + Math.cos(a) * d, LM.vent.y + Math.sin(a) * d, rand(0.8, 2), rand(0.3, 1.1));
+  }
+  if (near(LM.wreck, 200) && Math.random() < dt * 1.2) bubbleBurst(LM.wreck.x, LM.wreck.y, 1, 25);
+  for (const l of LANDMARKS) {
+    const d = dist(l.x, l.y);
+    if (l.key !== 'buoy') rumble = Math.max(rumble, 0.14 * clamp(1 - d / 180, 0, 1));
+    const inside = d < 70;
+    if (inside && !lmInside.has(l.key)) {
+      lmInside.add(l.key);
+      toast(`${l.area} ─ ${l.name}`);
+    } else if (!inside && d > 90) lmInside.delete(l.key);
+  }
+  sound.setRumble(rumble);
+  sound.setEngine(Math.abs(boat.speed) / MAX_SPEED);
+
+  // ---- particles
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.life += dt;
+    if (p.life >= p.max) {
+      parts.splice(i, 1);
+      continue;
+    }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 1 - dt * 0.6;
+    p.vy *= 1 - dt * 0.6;
+  }
+  for (let i = sonars.length - 1; i >= 0; i--) {
+    sonars[i].t += dt;
+    if (sonars[i].t > 3.8) sonars.splice(i, 1);
+  }
+
+  // ---- area change
+  if (area !== lastArea) {
+    if (lastArea) {
+      const d = Math.round(depthAt(boat.x, boat.y));
+      if (!lmInside.size) toast(`${area} ─ ${zoneOf(d)}`, 1.8);
+    }
+    lastArea = area;
+  }
+}
+
+// ===========================================================================
+// render
+// ===========================================================================
+const rockShapes = PILLAR_PTS.map((p, k) => {
+  const r = seeded(17 + k);
+  return Array.from({ length: 9 }, (_, i) => {
+    const a = (i / 9) * TAU + r() * 0.3;
+    const rr = p.r * (0.78 + r() * 0.35);
+    return { x: Math.cos(a) * rr, y: Math.sin(a) * rr };
+  });
+});
+const ventShape = (() => {
+  const r = seeded(99);
+  return Array.from({ length: 16 }, (_, i) => {
+    const a = (i / 16) * TAU;
+    const rr = 1 + (r() - 0.5) * 0.45;
+    return { x: Math.cos(a) * rr * 1.3, y: Math.sin(a) * rr * 0.85 };
+  });
+})();
+
+function pathPoly(pts: Vec[], ox: number, oy: number, s = 1, rot = 0) {
+  const c = Math.cos(rot);
+  const sn = Math.sin(rot);
+  g.beginPath();
+  pts.forEach((p, i) => {
+    const x = ox + (p.x * c - p.y * sn) * s;
+    const y = oy + (p.x * sn + p.y * c) * s;
+    if (i) g.lineTo(x, y);
+    else g.moveTo(x, y);
+  });
+  g.closePath();
+}
+
+function drawSea(cx: number, cy: number, hw: number, hh: number) {
+  g.imageSmoothingEnabled = true;
+  for (let kx = -1; kx <= 1; kx++) {
+    for (let ky = -1; ky <= 1; ky++) {
+      const ox = Math.floor(cx / WORLD) * WORLD + kx * WORLD;
+      const oy = Math.floor(cy / WORLD) * WORLD + ky * WORLD;
+      if (ox > cx + hw || ox + WORLD < cx - hw || oy > cy + hh || oy + WORLD < cy - hh) continue;
+      g.drawImage(seaTex, 1, 1, TEXN, TEXN, ox, oy, WORLD, WORLD);
+    }
+  }
+}
+
+function drawUnderwater() {
+  // trench rift + vent hole (D4)
+  const v = rel(LM.vent.x, LM.vent.y);
+  for (let k = 0; k < 3; k++) {
+    g.fillStyle = `rgba(1,4,10,${0.16 + k * 0.05})`;
+    g.beginPath();
+    const w = 9 - k * 2.5;
+    g.moveTo(v.x - Math.cos(0.6) * 120, v.y - Math.sin(0.6) * 120);
+    g.quadraticCurveTo(v.x - Math.sin(0.6) * w * 3, v.y + Math.cos(0.6) * w * 3, v.x + Math.cos(0.6) * 120, v.y + Math.sin(0.6) * 120);
+    g.quadraticCurveTo(v.x + Math.sin(0.6) * w * 3, v.y - Math.cos(0.6) * w * 3, v.x - Math.cos(0.6) * 120, v.y - Math.sin(0.6) * 120);
+    g.fill();
+  }
+  for (let k = 0; k < 3; k++) {
+    g.fillStyle = `rgba(0,3,8,${0.22 + k * 0.08})`;
+    pathPoly(ventShape, v.x, v.y, 26 - k * 6, 0.6);
+    g.fill();
+  }
+  const vg = g.createRadialGradient(v.x, v.y, 0, v.x, v.y, 14);
+  vg.addColorStop(0, 'rgba(0,0,0,0.85)');
+  vg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = vg;
+  g.beginPath();
+  g.arc(v.x, v.y, 14, 0, TAU);
+  g.fill();
+
+  // sunken wreck (A4)
+  const w = rel(LM.wreck.x, LM.wreck.y);
+  const hullPts = [
+    { x: 30, y: 0 }, { x: 22, y: 6.5 }, { x: -24, y: 6.5 }, { x: -29, y: 4 }, { x: -29, y: -4 }, { x: -24, y: -6.5 }, { x: 22, y: -6.5 },
+  ];
+  for (const [s, a] of [[1.18, 0.1], [1.08, 0.14], [1, 0.22]]) {
+    g.fillStyle = `rgba(3,9,16,${a})`;
+    pathPoly(hullPts, w.x, w.y, s, WRECK_ANGLE);
+    g.fill();
+  }
+  g.save();
+  g.translate(w.x, w.y);
+  g.rotate(WRECK_ANGLE);
+  g.strokeStyle = 'rgba(3,9,16,0.28)';
+  g.lineWidth = 0.5;
+  g.beginPath();
+  g.moveTo(-26, 0);
+  g.lineTo(26, 0);
+  g.moveTo(8, -8);
+  g.lineTo(2, 9);
+  g.moveTo(-12, -9);
+  g.lineTo(-10, 8);
+  g.stroke();
+  for (const hx of [-18, -4, 12]) g.strokeRect(hx, -3, 6, 6);
+  g.restore();
+
+  // pillar foundations (B4)
+  const pc = rel(LM.pillars.x, LM.pillars.y);
+  for (let k = 0; k < 3; k++) {
+    g.fillStyle = 'rgba(2,8,16,0.13)';
+    g.beginPath();
+    g.arc(pc.x, pc.y, 38 - k * 9, 0, TAU);
+    g.fill();
+  }
+  for (const p of PILLAR_PTS) {
+    const q = rel(p.x, p.y);
+    g.fillStyle = 'rgba(2,8,16,0.3)';
+    g.beginPath();
+    g.arc(q.x, q.y, p.r * 2.4, 0, TAU);
+    g.fill();
+  }
+  // buoy mooring shadow
+  const b = rel(LM.buoy.x, LM.buoy.y);
+  g.fillStyle = 'rgba(2,8,16,0.25)';
+  g.beginPath();
+  g.arc(b.x + 0.8, b.y + 1.2, 5, 0, TAU);
+  g.fill();
+}
+
+function drawCreature(c: Creature) {
+  const v = c.vis;
+  if (v < 0.01) return;
+  const h = c.head;
+  const sx = wrapDelta(h.x - boat.x) - (h.x - boat.x);
+  const sy = wrapDelta(h.y - boat.y) - (h.y - boat.y);
+  g.save();
+  g.translate(sx, sy);
+  // layered translucent silhouettes instead of ctx.filter blur (cheap on mobile)
+  const soft = 0.8 + (1 - v) * 4 + c.size * 0.012;
+  const layers: [number, number][] = [
+    [soft * 1.7, 0.16],
+    [soft * 0.8, 0.24],
+    [0, 0.5],
+  ];
+  for (const [inf, a] of layers) {
+    tracePolys(g, c.polys(inf));
+    g.fillStyle = `rgba(2,9,20,${a * v})`;
+    g.fill();
+  }
+  g.restore();
+}
+
+function drawWaves(cx: number, cy: number, hw: number, hh: number) {
+  const C = 12.5;
+  const N = WORLD / C;
+  const drift = (time * 0.9) % WORLD;
+  const x0 = Math.floor((cx - hw - drift) / C) - 1;
+  const x1 = Math.ceil((cx + hw - drift) / C) + 1;
+  const y0 = Math.floor((cy - hh) / C) - 1;
+  const y1 = Math.ceil((cy + hh) / C) + 1;
+  g.lineWidth = 0.16;
+  g.lineCap = 'round';
+  g.strokeStyle = '#d4eef6';
+  for (let i = x0; i <= x1; i++) {
+    for (let j = y0; j <= y1; j++) {
+      const hi = ((i % N) + N) % N;
+      const hj = ((j % N) + N) % N;
+      const h = hash2(hi, hj);
+      if (h > 0.4) continue;
+      const x = i * C + hash2(hi + 101, hj) * C + drift;
+      const y = j * C + hash2(hi, hj + 57) * C;
+      const len = 3 + h * 14;
+      g.globalAlpha = 0.04 + 0.09 * (0.5 + 0.5 * Math.sin(time * 0.7 + h * 40));
+      g.beginPath();
+      for (let k = 0; k <= 10; k++) {
+        const u = k / 10;
+        const px = x + (u - 0.5) * len;
+        const py = y + Math.sin(u * TAU * 1.2 + time * 1.5 + h * 9) * 0.35 * Math.sin(u * Math.PI);
+        if (k) g.lineTo(px, py);
+        else g.moveTo(px, py);
+      }
+      g.stroke();
+    }
+  }
+  // drifting plankton specks
+  const M = 110;
+  const P = WORLD / M;
+  const px0 = Math.floor((cx - hw) / P) - 1;
+  const px1 = Math.ceil((cx + hw) / P) + 1;
+  const py0 = Math.floor((cy - hh) / P) - 1;
+  const py1 = Math.ceil((cy + hh) / P) + 1;
+  g.fillStyle = '#bfe4ee';
+  for (let i = px0; i <= px1; i++) {
+    for (let j = py0; j <= py1; j++) {
+      const hi = ((i % M) + M) % M;
+      const hj = ((j % M) + M) % M;
+      const h = hash2(hi + 7, hj + 3);
+      if (h > 0.55) continue;
+      const x = i * P + hash2(hi, hj + 11) * P + Math.sin(time * 0.3 + h * 30) * 0.8;
+      const y = j * P + hash2(hi + 13, hj) * P + Math.cos(time * 0.25 + h * 20) * 0.8;
+      g.globalAlpha = 0.08 + 0.14 * h;
+      const s = 0.12 + h * 0.18;
+      g.fillRect(x, y, s, s);
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+function drawParticles() {
+  g.lineCap = 'round';
+  for (const p of parts) {
+    const q = rel(p.x, p.y);
+    const u = p.life / p.max;
+    if (p.kind === 'bubble') {
+      const r = p.r * (0.4 + u * 0.8);
+      g.strokeStyle = `rgba(215,242,250,${(1 - u) * 0.6})`;
+      g.lineWidth = 0.1;
+      g.beginPath();
+      g.arc(q.x, q.y, r, 0, TAU);
+      g.stroke();
+      if (u > 0.85) {
+        g.strokeStyle = `rgba(215,242,250,${(1 - u) * 1.4})`;
+        g.beginPath();
+        g.arc(q.x, q.y, r * 1.8, 0, TAU);
+        g.stroke();
+      }
+    } else if (p.kind === 'ripple') {
+      g.strokeStyle = `rgba(200,235,245,${(1 - u) * 0.32})`;
+      g.lineWidth = 0.22;
+      for (let k = 0; k < 2; k++) {
+        const r = p.r + u * (12 + k * 5);
+        g.beginPath();
+        g.ellipse(q.x, q.y, r, r * 0.92, 0.3, 0, TAU);
+        g.stroke();
+      }
+    } else if (p.kind === 'bait') {
+      g.fillStyle = `rgba(236,214,160,${(1 - u) * 0.85})`;
+      g.fillRect(q.x - p.r / 2, q.y - p.r / 2, p.r, p.r);
+    }
+  }
+}
+
+function drawWake() {
+  if (wake.length < 2) return;
+  g.lineCap = 'round';
+  const layers: [number, number, number, number][] = [
+    // lateral base, spread/s, alpha, width
+    [1.4, 1.1, 0.5, 0.45],
+    [2.2, 5, 0.12, 0.3],
+  ];
+  for (const [base, spread, alpha, lw] of layers) {
+    for (const side of [-1, 1]) {
+      for (let i = 1; i < wake.length; i++) {
+        const a = wake[i - 1];
+        const b = wake[i];
+        const age = time - b.t;
+        const fade = Math.pow(1 - age / 3.6, 1.6) * Math.min(1, b.s / 8);
+        if (fade <= 0.01) continue;
+        const la = side * (base + (time - a.t) * spread) + Math.sin(a.t * 9) * 0.12;
+        const lb = side * (base + age * spread) + Math.sin(b.t * 9) * 0.12;
+        const pa = rel(a.x - Math.sin(a.a) * la, a.y + Math.cos(a.a) * la);
+        const pb = rel(b.x - Math.sin(b.a) * lb, b.y + Math.cos(b.a) * lb);
+        if (Math.abs(pa.x - pb.x) > 20 || Math.abs(pa.y - pb.y) > 20) continue;
+        g.strokeStyle = `rgba(235,248,252,${alpha * fade})`;
+        g.lineWidth = lw + age * 0.25;
+        g.beginPath();
+        g.moveTo(pa.x, pa.y);
+        g.lineTo(pb.x, pb.y);
+        g.stroke();
+      }
+    }
+  }
+}
+
+function drawSurfaceLandmarks() {
+  // pillars
+  PILLAR_PTS.forEach((p, k) => {
+    const q = rel(p.x, p.y);
+    g.strokeStyle = `rgba(225,245,250,${0.22 + 0.1 * Math.sin(time * 1.8 + k)})`;
+    g.lineWidth = 0.35;
+    g.beginPath();
+    g.arc(q.x, q.y, p.r + 0.9 + 0.35 * Math.sin(time * 2 + k * 2), 0, TAU);
+    g.stroke();
+    g.fillStyle = '#44535b';
+    pathPoly(rockShapes[k], q.x, q.y);
+    g.fill();
+    g.fillStyle = '#5d6e76';
+    pathPoly(rockShapes[k], q.x - 0.4, q.y - 0.5, 0.62);
+    g.fill();
+    g.strokeStyle = 'rgba(160,185,195,0.6)';
+    g.lineWidth = 0.18;
+    pathPoly(rockShapes[k], q.x, q.y);
+    g.stroke();
+  });
+
+  // buoy
+  const b = rel(LM.buoy.x, LM.buoy.y);
+  const bob = Math.sin(time * 1.6) * 0.15;
+  g.strokeStyle = `rgba(225,245,250,${0.25 + 0.1 * Math.sin(time * 2)})`;
+  g.lineWidth = 0.3;
+  g.beginPath();
+  g.arc(b.x, b.y, BUOY_R + 1 + 0.3 * Math.sin(time * 2.4), 0, TAU);
+  g.stroke();
+  g.fillStyle = '#6b767b';
+  g.beginPath();
+  g.arc(b.x, b.y + bob, BUOY_R, 0, TAU);
+  g.fill();
+  g.fillStyle = '#b6ab92';
+  g.beginPath();
+  g.arc(b.x, b.y + bob, BUOY_R * 0.72, 0, TAU);
+  g.fill();
+  g.strokeStyle = 'rgba(70,60,45,0.6)';
+  g.lineWidth = 0.12;
+  g.beginPath();
+  g.moveTo(b.x - BUOY_R * 0.7, b.y + bob);
+  g.lineTo(b.x + BUOY_R * 0.7, b.y + bob);
+  g.moveTo(b.x, b.y + bob - BUOY_R * 0.7);
+  g.lineTo(b.x, b.y + bob + BUOY_R * 0.7);
+  g.stroke();
+  const on = time % 2.2 < 0.55;
+  g.fillStyle = on ? '#ff4d3a' : '#5a1e18';
+  g.beginPath();
+  g.arc(b.x, b.y + bob, 0.55, 0, TAU);
+  g.fill();
+  if (on) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const rg = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, 12);
+    rg.addColorStop(0, 'rgba(255,70,50,0.45)');
+    rg.addColorStop(1, 'rgba(255,70,50,0)');
+    g.fillStyle = rg;
+    g.beginPath();
+    g.arc(b.x, b.y, 12, 0, TAU);
+    g.fill();
+    g.restore();
+  }
+
+  // wreck bow breaking the surface
+  const w = rel(LM.wreck.x, LM.wreck.y);
+  g.save();
+  g.translate(w.x, w.y);
+  g.rotate(WRECK_ANGLE);
+  g.strokeStyle = `rgba(225,245,250,${0.2 + 0.1 * Math.sin(time * 1.7)})`;
+  g.lineWidth = 0.3;
+  g.beginPath();
+  g.ellipse(29.5, 0, 4.5 + 0.3 * Math.sin(time * 2), 3.2, 0, 0, TAU);
+  g.stroke();
+  g.fillStyle = '#4e5a5d';
+  g.beginPath();
+  g.moveTo(33, 0);
+  g.lineTo(27.5, 2.3);
+  g.lineTo(26, 0);
+  g.lineTo(27.5, -2.3);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = 'rgba(150,165,170,0.6)';
+  g.lineWidth = 0.15;
+  g.stroke();
+  g.restore();
+}
+
+function drawLight() {
+  const bow = fwd(5);
+  const h = boat.heading;
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  for (const [range, half, a0] of [[64, 0.42, 0.3], [48, 0.24, 0.22]] as const) {
+    const rg = g.createRadialGradient(bow.x, bow.y, 0, bow.x, bow.y, range);
+    rg.addColorStop(0, `rgba(255,214,140,${a0})`);
+    rg.addColorStop(0.45, `rgba(240,190,110,${a0 * 0.45})`);
+    rg.addColorStop(1, 'rgba(220,170,90,0)');
+    g.fillStyle = rg;
+    g.beginPath();
+    g.moveTo(bow.x, bow.y);
+    g.arc(bow.x, bow.y, range, h - half, h + half);
+    g.closePath();
+    g.fill();
+  }
+  g.restore();
+}
+
+function drawSonar() {
+  for (const s of sonars) {
+    const q = rel(s.x, s.y);
+    for (let k = 0; k < 3; k++) {
+      const tt = s.t - k * 0.35;
+      if (tt <= 0) continue;
+      const a = Math.max(0, 1 - tt / 3.4) * 0.55;
+      g.strokeStyle = `rgba(160,225,245,${a})`;
+      g.lineWidth = 0.3 + k * 0.1;
+      g.beginPath();
+      g.arc(q.x, q.y, tt * 46, 0, TAU);
+      g.stroke();
+    }
+  }
+}
+
+function render() {
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const cx = boat.x;
+  const cy = boat.y;
+  const hw = W / 2 / PPM;
+  const hh = H / 2 / PPM;
+  g.save();
+  g.translate(W / 2, H / 2);
+  g.scale(PPM, PPM);
+  g.translate(-cx, -cy);
+  drawSea(cx, cy, hw, hh);
+  drawUnderwater();
+  for (const c of creatures) drawCreature(c);
+  drawWaves(cx, cy, hw, hh);
+  drawParticles();
+  drawWake();
+  drawSurfaceLandmarks();
+  if (light) drawLight();
+  drawBoat(g, cx, cy, boat.heading, { shadow: true });
+  drawSonar();
+  g.restore();
+  if (vignette) g.drawImage(vignette, 0, 0, W, H);
+}
+
+// ===========================================================================
+// chart / minimap
+// ===========================================================================
+const mini = $<HTMLCanvasElement>('minimap');
+const chartCv = $<HTMLCanvasElement>('chartCv');
+
+function lmIcon(x: CanvasRenderingContext2D, key: Landmark['key'], px: number, py: number, s: number) {
+  x.beginPath();
+  if (key === 'pillars') {
+    x.moveTo(px, py - s);
+    x.lineTo(px + s * 0.9, py + s * 0.7);
+    x.lineTo(px - s * 0.9, py + s * 0.7);
+    x.closePath();
+  } else if (key === 'buoy') {
+    x.arc(px, py, s * 0.75, 0, TAU);
+  } else if (key === 'vent') {
+    x.arc(px, py, s * 0.85, 0, TAU);
+    x.moveTo(px + s * 0.4, py);
+    x.arc(px, py, s * 0.4, 0, TAU);
+  } else {
+    x.moveTo(px, py - s);
+    x.lineTo(px + s * 0.8, py);
+    x.lineTo(px, py + s);
+    x.lineTo(px - s * 0.8, py);
+    x.closePath();
+  }
+  x.stroke();
+}
+
+function drawChart(c: HTMLCanvasElement, big: boolean) {
+  const x = c.getContext('2d')!;
+  const s = c.width;
+  const k = s / WORLD;
+  x.imageSmoothingEnabled = true;
+  x.drawImage(chart, 0, 0, s, s);
+  // current cell highlight
+  const ci = Math.floor(boat.x / CELL);
+  const cj = Math.floor(boat.y / CELL);
+  x.fillStyle = 'rgba(170,235,250,0.12)';
+  x.fillRect(ci * CELL * k, cj * CELL * k, CELL * k, CELL * k);
+  x.strokeStyle = 'rgba(160,225,240,0.6)';
+  x.lineWidth = big ? 2 : 1.5;
+  for (let i = 1; i < 4; i++) {
+    x.beginPath();
+    x.moveTo(i * CELL * k, 0);
+    x.lineTo(i * CELL * k, s);
+    x.moveTo(0, i * CELL * k);
+    x.lineTo(s, i * CELL * k);
+    x.stroke();
+  }
+  x.strokeRect(0, 0, s, s);
+  x.fillStyle = 'rgba(190,240,250,0.85)';
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.font = `500 ${Math.round(s * (big ? 0.04 : 0.075))}px "JetBrains Mono", monospace`;
+  for (let i = 0; i < 4; i++) {
+    x.fillText('ABCD'[i], (i + 0.5) * CELL * k, s * (big ? 0.045 : 0.07));
+    x.fillText(String(i + 1), s * (big ? 0.03 : 0.05), (i + 0.5) * CELL * k);
+  }
+  // landmarks
+  x.strokeStyle = big ? 'rgba(230,248,252,0.9)' : 'rgba(230,248,252,0.55)';
+  x.lineWidth = big ? 2 : 1.5;
+  for (const l of LANDMARKS) {
+    lmIcon(x, l.key, l.x * k, l.y * k, s * (big ? 0.016 : 0.028));
+    if (big) {
+      x.fillStyle = 'rgba(225,245,250,0.85)';
+      x.font = `500 ${Math.round(s * 0.022)}px "Noto Sans JP", sans-serif`;
+      x.fillText(l.name, l.x * k, l.y * k + s * 0.038);
+    }
+  }
+  // boat
+  const bx = boat.x * k;
+  const by = boat.y * k;
+  const bs = s * (big ? 0.02 : 0.045);
+  x.save();
+  x.translate(bx, by);
+  x.rotate(boat.heading);
+  x.fillStyle = '#ffffff';
+  x.beginPath();
+  x.moveTo(bs, 0);
+  x.lineTo(-bs * 0.7, bs * 0.6);
+  x.lineTo(-bs * 0.4, 0);
+  x.lineTo(-bs * 0.7, -bs * 0.6);
+  x.closePath();
+  x.fill();
+  x.restore();
+  x.strokeStyle = `rgba(255,255,255,${0.3 + 0.3 * Math.sin(time * 4)})`;
+  x.lineWidth = 1.5;
+  x.beginPath();
+  x.arc(bx, by, bs * 1.8, 0, TAU);
+  x.stroke();
+}
+
+// ===========================================================================
+// HUD
+// ===========================================================================
+let hudAcc = 0;
+function updateHud(dt: number) {
+  hudAcc += dt;
+  if (hudAcc < 0.1) return;
+  hudAcc = 0;
+  $('sArea').textContent = areaOf(boat.x, boat.y);
+  $('sDepth').textContent = `${Math.round(depthAt(boat.x, boat.y))}m`;
+  $('sBear').textContent = bearingOf(boat.heading);
+  $('sSpd').textContent = `${(Math.abs(boat.speed) * 1.944).toFixed(1)}kn`;
+  drawChart(mini, false);
+}
+function updateDexCount() {
+  $('dexCount').textContent = `${foundCount()}/${SPECIES.length}`;
+}
+
+// ===========================================================================
+// modals
+// ===========================================================================
+function openModal(id: string) {
+  closeModal();
+  modal = $(id);
+  modal.hidden = false;
+  keys.clear();
+  releaseStick();
+}
+function closeModal() {
+  if (!modal) return;
+  modal.hidden = true;
+  modal = null;
+}
+document.querySelectorAll<HTMLElement>('[data-close]').forEach((b) => b.addEventListener('click', closeModal));
+document.querySelectorAll<HTMLElement>('.modal').forEach((m) =>
+  m.addEventListener('click', (e) => {
+    if (e.target === m) closeModal();
+  }),
+);
+
+function openChart() {
+  if (!started) return;
+  openModal('chartModal');
+  drawChart(chartCv, true);
+}
+
+function openDex() {
+  if (!started) return;
+  renderDex();
+  openModal('dexModal');
+}
+
+function renderDex() {
+  const save = getSave();
+  const list = $('dexList');
+  list.innerHTML = '';
+  for (const sp of SPECIES) {
+    const e = save.dex[sp.id];
+    const el = document.createElement('div');
+    el.className = 'dex-item' + (e ? ' found' : '');
+    const no = `No.${pad(sp.no, 2)}`;
+    if (e) {
+      el.innerHTML =
+        `<div class="thumb">${e.shot ? `<img src="${e.shot}" alt="">` : ''}<span class="no">${no}</span></div>` +
+        `<div class="name">${sp.name}${sp.rare ? '<em>RARE</em>' : ''}</div>` +
+        `<div class="meta">最大推定体長 <b>${e.max.toFixed(1)}m</b>${e.maxUpdated ? '<span class="stamp">[ 最大 ]</span>' : ''}</div>` +
+        `<div class="meta">観測 ${e.count}回 ・ 最小 ${e.min.toFixed(1)}m</div>`;
+    } else {
+      el.innerHTML =
+        `<div class="thumb"><span class="q">？？？</span><span class="no">${no}</span></div>` +
+        `<div class="name">？？？</div><div class="hint">${sp.hint}</div>`;
+    }
+    list.appendChild(el);
+  }
+  $('dexRate').textContent = `${foundCount()}/${SPECIES.length}`;
+}
+$('resetBtn').addEventListener('click', () => {
+  if (window.confirm('図鑑と観測記録をすべて消去しますか？')) {
+    resetSave();
+    renderDex();
+    updateDexCount();
+  }
+});
+
+// ===========================================================================
+// camera / observation card
+// ===========================================================================
+let shooting = false;
+let cardBlob: Blob | null = null;
+let cardUrl = '';
+let shareText = '';
+let cardName = '';
+
+function capturePhoto(): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = 1280;
+  out.height = 720;
+  const cw = cv.width;
+  const ch = cv.height;
+  let sw = cw;
+  let sh = (cw * 9) / 16;
+  if (sh > ch) {
+    sh = ch;
+    sw = (ch * 16) / 9;
+  }
+  out.getContext('2d')!.drawImage(cv, (cw - sw) / 2, (ch - sh) / 2, sw, sh, 0, 0, 1280, 720);
+  return out;
+}
+
+function subjectInView(): Creature | null {
+  const hw = W / 2 / PPM;
+  const hh = H / 2 / PPM;
+  let best: Creature | null = null;
+  let bestScore = 0;
+  for (const c of creatures) {
+    if (c.vis < 0.28) continue;
+    let inside = 0;
+    for (const p of c.pts) {
+      const dx = wrapDelta(p.x - boat.x);
+      const dy = wrapDelta(p.y - boat.y);
+      if (Math.abs(dx) < hw * 0.95 && Math.abs(dy) < hh * 0.95) inside++;
+    }
+    if (!inside) continue;
+    const score = (inside / c.pts.length) * c.vis * Math.pow(c.size, 0.3);
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best;
+}
+
+async function takePhoto() {
+  if (!started || modal || shooting) return;
+  shooting = true;
+  sound.shutter();
+  const fl = $('flash');
+  fl.classList.remove('on');
+  void fl.offsetWidth;
+  fl.classList.add('on');
+  try {
+    const subj = subjectInView();
+    const photo = capturePhoto();
+    if (!subj) {
+      toast('— 観測対象なし —\n生物の影が画面内に写っていません', 2.6);
+      return;
+    }
+    const sp = subj.def;
+    const area = areaOf(boat.x, boat.y);
+    const depth = Math.round(depthAt(boat.x, boat.y));
+    const rec = record(sp.id, subj.size, () => {
+      const t = document.createElement('canvas');
+      t.width = 480;
+      t.height = 270;
+      t.getContext('2d')!.drawImage(photo, 0, 0, 480, 270);
+      return t.toDataURL('image/jpeg', 0.72);
+    });
+    updateDexCount();
+    const zone = depth < 70 ? 'の浅瀬' : depth < 450 ? 'の外洋域' : 'の深部';
+    const exit = subj.phase === 'sink' ? '深部へ潜行' : pick(['静かに通過', '深部へ潜行', '観測範囲外へ離脱']);
+    const note = `${area}海域${zone}にて未確認個体を視認。${sp.reaction}を確認後、${exit}。`;
+    const date = new Date();
+    const card = await buildCard({
+      photo, species: sp, size: subj.size, area, depth, count: rec.entry.count, logNo: rec.logNo,
+      isNew: rec.isNew, isMax: rec.isMax, isMin: rec.isMin, note, date,
+    });
+    cardBlob = await new Promise<Blob | null>((r) => card.toBlob(r, 'image/jpeg', 0.92));
+    if (cardUrl) URL.revokeObjectURL(cardUrl);
+    cardUrl = cardBlob ? URL.createObjectURL(cardBlob) : card.toDataURL('image/jpeg', 0.92);
+    cardName = `deepshadow_${pad(rec.logNo, 4)}_${sp.id}.jpg`;
+    shareText = `深海で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m（${area}／水深${depth}m）\n#DEEPSHADOW #深海の観測者`;
+    $<HTMLImageElement>('cardImg').src = cardUrl;
+    const lines = [`観測記録 #${pad(rec.logNo, 4)}`, `${sp.name} ／ 推定 ${subj.size.toFixed(1)}m`];
+    if (rec.isNew) lines.push('図鑑に新しく登録されました。');
+    if (rec.isMax) lines.push('最大サイズを更新しました。');
+    if (rec.isMin) lines.push('最小サイズを更新しました。');
+    $('cardMsg').textContent = lines.join('\n');
+    $('shareBtn').hidden = !canShareFile();
+    openModal('cardModal');
+  } finally {
+    shooting = false;
+  }
+}
+
+function cardFile() {
+  return cardBlob ? new File([cardBlob], cardName, { type: 'image/jpeg' }) : null;
+}
+function canShareFile() {
+  const f = cardFile();
+  return !!(f && navigator.canShare && navigator.canShare({ files: [f] }));
+}
+$('shareBtn').addEventListener('click', async () => {
+  const f = cardFile();
+  if (!f) return;
+  try {
+    await navigator.share({ files: [f], text: `${shareText}\n${location.href}`, title: 'DEEP SHADOW' });
+  } catch {
+    /* user cancelled */
+  }
+});
+$('saveBtn').addEventListener('click', () => {
+  if (!cardUrl) return;
+  const a = document.createElement('a');
+  a.href = cardUrl;
+  a.download = cardName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+});
+$('xBtn').addEventListener('click', () => {
+  const u = `https://x.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(location.href)}`;
+  window.open(u, '_blank', 'noopener');
+});
+
+// ===========================================================================
+// input
+// ===========================================================================
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+  if (k === 'escape') return closeModal();
+  if (!started) {
+    if (k === 'enter' || k === ' ') startGame();
+    return;
+  }
+  if (e.repeat) return;
+  if (k === 'm') return modal?.id === 'chartModal' ? closeModal() : openChart();
+  if (k === 'z') return modal?.id === 'dexModal' ? closeModal() : openDex();
+  if (modal) return;
+  keys.add(k);
+  if (k === '1' || k === 'l') toggleLight();
+  else if (k === '2' || k === 'b') dropBait();
+  else if (k === '3' || k === 'f') emitSonar();
+  else if (k === ' ') void takePhoto();
+});
+window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => keys.clear());
+
+const stickEl = $('stick');
+const knob = $('knob');
+function moveStick(e: PointerEvent) {
+  const r = stickEl.getBoundingClientRect();
+  const R = (r.width / 2) * 0.7;
+  let dx = (e.clientX - (r.left + r.width / 2)) / R;
+  let dy = (e.clientY - (r.top + r.height / 2)) / R;
+  const m = Math.hypot(dx, dy);
+  if (m > 1) {
+    dx /= m;
+    dy /= m;
+  }
+  stick.x = dx;
+  stick.y = dy;
+  stick.mag = Math.min(1, m);
+  knob.style.transform = `translate(${dx * R}px, ${dy * R}px)`;
+}
+function releaseStick() {
+  stick.id = -1;
+  stick.x = stick.y = stick.mag = 0;
+  knob.style.transform = '';
+  stickEl.classList.remove('active');
+}
+stickEl.addEventListener('pointerdown', (e) => {
+  if (modal) return;
+  e.preventDefault();
+  stick.id = e.pointerId;
+  stickEl.setPointerCapture(e.pointerId);
+  stickEl.classList.add('active');
+  moveStick(e);
+});
+stickEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId === stick.id) moveStick(e);
+});
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+  stickEl.addEventListener(ev, (e) => {
+    if ((e as PointerEvent).pointerId === stick.id) releaseStick();
+  });
+}
+
+const onTap = (id: string, fn: () => void) =>
+  $(id).addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    fn();
+  });
+onTap('lightBtn', toggleLight);
+onTap('baitBtn', dropBait);
+onTap('sonarBtn', emitSonar);
+onTap('camBtn', () => void takePhoto());
+$('mapBtn').addEventListener('click', openChart);
+$('dexBtn').addEventListener('click', openDex);
+$('muteBtn').addEventListener('click', () => {
+  sound.setMuted(!sound.muted);
+  $('muteBtn').textContent = sound.muted ? 'SOUND OFF' : 'SOUND ON';
+});
+const fsBtn = $('fsBtn');
+if (!document.documentElement.requestFullscreen) fsBtn.hidden = true;
+fsBtn.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else {
+      await document.documentElement.requestFullscreen();
+      const so = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+      await so.lock?.('landscape').catch(() => {});
+    }
+  } catch {
+    /* not allowed */
+  }
+});
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sound.suspend();
+  else if (started) sound.resume();
+});
+
+function startGame() {
+  if (started) return;
+  started = true;
+  sound.start();
+  $('start').hidden = true;
+  updateDexCount();
+  window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 600);
+}
+$('startBtn').addEventListener('click', startGame);
+
+// ===========================================================================
+// loop
+// ===========================================================================
+let last = performance.now();
+let reportedError = false;
+function frame(now: number) {
+  // schedule first so one bad frame can never stop the game
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (modal) return;
+  try {
+    if (started) update(dt);
+    else time += dt;
+    render();
+    updateHud(dt);
+  } catch (err) {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    console.error(err);
+    if (!reportedError) {
+      reportedError = true;
+      toast(`描画エラー: ${err instanceof Error ? err.message : String(err)}`, 12);
+    }
+  }
+}
+updateDexCount();
+requestAnimationFrame(frame);
+
+// dev helper: ?spawn=serpent starts immediately with that creature in view
+const dbg = new URLSearchParams(location.search).get('spawn') as SpeciesId | null;
+if (dbg && SPECIES.some((s) => s.id === dbg)) {
+  startGame();
+  const c = spawn(dbg, fwd(20).x, fwd(20).y, 'debug');
+  c.emerge = 1;
+  c.phase = 'swim';
+  if (new URLSearchParams(location.search).has('move')) {
+    stick.x = Math.cos(boat.heading);
+    stick.y = Math.sin(boat.heading);
+    stick.mag = 0.9;
+  }
+  if (new URLSearchParams(location.search).has('shot')) window.setTimeout(() => void takePhoto(), 800);
+}
