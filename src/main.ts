@@ -1316,8 +1316,8 @@ function frame(now: number) {
 updateDexCount();
 requestAnimationFrame(frame);
 
-// dev helper: ?spawn=serpent starts immediately with that creature in view
-const dbg = new URLSearchParams(location.search).get('spawn') as SpeciesId | null;
+// dev helper (npm run dev only): ?spawn=serpent starts immediately with that creature in view
+const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).get('spawn') as SpeciesId | null;
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
   startGame();
   const c = spawn(dbg, fwd(20).x, fwd(20).y, 'debug');

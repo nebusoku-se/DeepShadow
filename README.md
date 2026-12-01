@@ -11,7 +11,7 @@ npm run dev      # http://localhost:5173
 npm run build    # dist/ に静的ファイルを出力（GitHub Pages / Cloudflare Pages にそのまま置ける）
 ```
 
-`?spawn=serpent` のように URL に付けると、その生物を目の前に出した状態で始まります（動作確認用）。
+`npm run dev` のときだけ、`?spawn=serpent` のように URL に付けるとその生物を目の前に出した状態で始まります（動作確認用。公開版では無効）。
 ID: `ray` `shark` `whale` `squid` `octopus` `serpent` `plesio`
 
 ## 操作
@@ -45,3 +45,8 @@ ID: `ray` `shark` `whale` `squid` `octopus` `serpent` `plesio`
 - `src/card.ts` — 縦長3:4の観測記録カード生成
 - `src/audio.ts` — Web Audio による波音・ソナー・鳴き声の合成
 - `src/store.ts` — 図鑑の localStorage 保存
+
+## 公開
+
+`main` に push すると GitHub Actions（`.github/workflows/deploy.yml`）がビルドして GitHub Pages に公開します。
+初回のみ、リポジトリの Settings → Pages → Build and deployment → Source を **GitHub Actions** にしてください。
