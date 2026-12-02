@@ -1,6 +1,6 @@
 import { TAU, rand, clamp, angleDiff, seeded, type Vec } from './util';
 
-export type SpeciesId = 'ray' | 'shark' | 'whale' | 'squid' | 'octopus' | 'serpent' | 'plesio';
+export type SpeciesId = 'ray' | 'shark' | 'whale' | 'squid' | 'octopus' | 'serpent' | 'plesio' | 'school' | 'hammer' | 'whaleshark';
 
 export interface SpeciesDef {
   id: SpeciesId;
@@ -35,6 +35,12 @@ export const SPECIES: SpeciesDef[] = [
     where: '深海（D4：泡の噴出孔）', item: 'ライト', hint: 'D4の底なし沼。泡が昇る穴を照らすと、終わりのない影が横切る。', reaction: 'ライトへの反応' },
   { id: 'plesio', no: 7, name: '首長竜型', min: 40, max: 70, segs: 24, chain: 1, speed: 3, wobAmp: 0.22, wobFreq: 0.55, maxVis: 0.85,
     where: '外洋〜深海（B4：三本の岩柱）', item: '音', hint: 'B4の三本の岩柱の中央。音の響きに呼応し、異質な長い影が浮上する。', reaction: '音響への呼応' },
+  { id: 'school', no: 8, name: '魚群型', min: 12, max: 32, segs: 4, chain: 0.15, speed: 1.6, wobAmp: 0.4, wobFreq: 0.35, maxVis: 0.85,
+    where: '浅瀬〜外洋（A2〜B3）', item: 'なし（徘徊）', hint: 'A2〜B3の海で、無数の小魚が黒い渦のようにうごめく。', reaction: '群れの旋回行動' },
+  { id: 'hammer', no: 9, name: 'ハンマーヘッド型', min: 12, max: 24, segs: 16, chain: 1, speed: 5, wobAmp: 0.14, wobFreq: 1.8, maxVis: 0.85,
+    where: '外洋（C1〜D1）', item: 'なし（徘徊）', hint: 'C1〜D1の北東の外洋。左右に張り出した頭の影が回遊している。', reaction: '回遊行動' },
+  { id: 'whaleshark', no: 10, name: 'ジンベエ型', min: 15, max: 30, segs: 16, chain: 1, speed: 2.6, wobAmp: 0.07, wobFreq: 0.7, maxVis: 0.88,
+    where: '外洋（D2〜D3）', item: 'なし（徘徊）', hint: 'D2〜D3の東の外洋。斑点を散らした平たい頭の巨体が、ゆったり泳ぐ。', reaction: '海面直下での遊泳' },
 ];
 export const specById = (id: SpeciesId) => SPECIES.find((s) => s.id === id)!;
 
@@ -236,15 +242,30 @@ function makeMarks(id: SpeciesId, seed: number): Mark[] {
   const line = (pts: [number, number][], w: number) => out.push({ kind: 'line', pts, r: w });
   switch (id) {
     case 'whale':
-      // whale-shark like grid of pale spots, lumps on the head, faint ridges
-      for (let i = 0; i < 110; i++) dot(0.08 + r() * 0.72, (r() * 2 - 1) * 0.85, 0.004 + r() * 0.004);
-      for (let i = 0; i < 10; i++) dot(0.015 + r() * 0.07, (r() * 2 - 1) * 0.5, 0.006 + r() * 0.004);
-      for (const v of [-0.62, -0.3, 0.3, 0.62]) line([[0.12, v], [0.35, v * 1.05], [0.6, v * 1.1], [0.78, v]], 0.0025);
-      for (let i = 0; i < 4; i++) {
-        const u = 0.25 + r() * 0.4;
+      // knobbly head, a few pale scars and barnacle patches, blowhole ridge
+      for (let i = 0; i < 14; i++) dot(0.015 + r() * 0.08, (r() * 2 - 1) * 0.55, 0.006 + r() * 0.005);
+      for (let i = 0; i < 18; i++) dot(0.1 + r() * 0.6, (r() * 2 - 1) * 0.7, 0.003 + r() * 0.004);
+      for (let i = 0; i < 7; i++) {
+        const u = 0.2 + r() * 0.5;
         const v = (r() * 2 - 1) * 0.6;
-        line([[u, v], [u + 0.03, v + (r() - 0.5) * 0.2]], 0.0015);
+        line([[u, v], [u + 0.04, v + (r() - 0.5) * 0.25]], 0.0018);
       }
+      line([[0.06, 0], [0.3, 0], [0.7, 0]], 0.003);
+      break;
+    case 'whaleshark':
+      // dense grid of pale spots between longitudinal ridges
+      for (let i = 0; i < 150; i++) dot(0.06 + r() * 0.78, (r() * 2 - 1) * 0.88, 0.004 + r() * 0.004);
+      for (const v of [-0.66, -0.34, 0.34, 0.66]) line([[0.1, v], [0.35, v * 1.05], [0.62, v * 1.1], [0.85, v * 0.9]], 0.0025);
+      line([[0.02, -0.7], [0.0, 0], [0.02, 0.7]], 0.004); // mouth line
+      break;
+    case 'hammer':
+      for (const s of [-1, 1]) {
+        for (let k = 0; k < 5; k++) {
+          const u = 0.17 + k * 0.016;
+          line([[u, s * 0.4], [u - 0.006, s * 0.65], [u - 0.012, s * 0.85]], 0.004);
+        }
+      }
+      line([[0.05, 0], [0.6, 0], [0.9, 0]], 0.006);
       break;
     case 'serpent':
       for (let i = 4; i < 60; i += 4) {
@@ -314,6 +335,9 @@ export class Creature {
   trigger = '';
   /** set when this individual came from a rare appearance pattern */
   rare = false;
+  /** rare pattern: bioluminescent spots */
+  glow = false;
+  private fish: { r: number; a: number; w: number; l: number; ph: number }[] = [];
   marks: Mark[];
   /** tentacle chains from the last polys() call (for sucker dots) */
   arms: Vec[][] = [];
@@ -328,6 +352,36 @@ export class Creature {
       this.pts.push({ x: x - Math.cos(heading) * this.seg * i, y: y - Math.sin(heading) * this.seg * i });
     }
     this.marks = makeMarks(def.id, this.id * 7919 + 13);
+    if (def.id === 'school') {
+      const r = seeded(this.id * 31 + 7);
+      const n = Math.round(clamp(size * 9, 120, 300));
+      const dir = r() < 0.5 ? 1 : -1;
+      for (let i = 0; i < n; i++) {
+        const rr = Math.pow(r(), 0.8) * 0.5; // denser toward the core
+        this.fish.push({ r: rr, a: r() * TAU, w: (dir * (0.5 + r() * 0.35)) / (0.25 + rr), l: clamp(size * 0.04, 0.6, 1.5) * (0.8 + r() * 0.4), ph: r() * TAU });
+      }
+    }
+  }
+
+  /** bait-ball swirl: many small fish orbiting the centre */
+  private schoolPolys(inf: number): Poly[] {
+    const c = this.pts[0];
+    const hd = angAt(this.pts, 0);
+    const ch = Math.cos(hd);
+    const sh = Math.sin(hd);
+    const out: Poly[] = [];
+    const R = this.size;
+    for (const f of this.fish) {
+      const a = f.a + this.t * f.w;
+      const r = f.r * R * (1 + 0.1 * Math.sin(this.t * 0.6 + f.ph));
+      const lx = Math.cos(a) * r * 1.12;
+      const ly = Math.sin(a) * r * 0.86;
+      const x = c.x + ch * lx - sh * ly;
+      const y = c.y + sh * lx + ch * ly;
+      const ang = hd + a + (f.w > 0 ? Math.PI / 2 : -Math.PI / 2) + 0.25 * Math.sin(this.t * 3 + f.ph);
+      out.push(shape({ x, y }, ang, [[0.5, 0], [0.05, 0.17], [-0.42, 0.06], [-0.55, 0.16], [-0.5, 0], [-0.55, -0.16], [-0.42, -0.06], [0.05, -0.17]], f.l, inf > 0 ? inf * 0.6 : 0));
+    }
+    return out;
   }
 
   get head() {
@@ -415,6 +469,12 @@ export class Creature {
         return L * pl(u, [[0, 0.05], [0.3, 0.075], [0.75, 0.07], [1, 0.035]]);
       case 'serpent':
         return L * pl(u, [[0, 0.006], [0.012, 0.017], [0.025, 0.02], [0.045, 0.012], [0.08, 0.016], [0.3, 0.022], [0.7, 0.016], [0.95, 0.005], [1, 0.002]]);
+      case 'hammer':
+        return L * (u < 0.2 ? 0.03 + 0.05 * Math.sin(((u / 0.2) * Math.PI) / 2) : 0.08 * Math.pow(1 - (u - 0.2) / 0.8, 1.3) + 0.006);
+      case 'whaleshark':
+        return L * pl(u, [[0, 0.08], [0.06, 0.105], [0.3, 0.11], [0.6, 0.07], [0.88, 0.022], [1, 0.012]]);
+      case 'school':
+        return L * 0.3;
       case 'plesio':
       default:
         return L * pl(u, [[0, 0.012], [0.02, 0.022], [0.045, 0.012], [0.36, 0.02], [0.45, 0.075], [0.58, 0.105], [0.72, 0.07], [0.85, 0.025], [1, 0.004]]);
@@ -430,6 +490,7 @@ export class Creature {
     const out: Poly[] = [];
     const at = (u: number) => Math.round(u * (n - 1));
     const w = (u: number) => this.bodyW(u);
+    if (this.def.id === 'school') return this.schoolPolys(inf);
     out.push(body(P, w, inf));
     const fin = inf > 0 ? inf : 0;
 
@@ -500,6 +561,23 @@ export class Creature {
         out.push(shape(P[n - 1], angAt(P, n - 1), [[0.004, 0], [-0.02, 0.016], [-0.04, 0], [-0.02, -0.016]], L, fin));
         break;
       }
+      case 'hammer': {
+        // the cephalofoil: a wide flat bar across the head
+        out.push(shape(P[0], angAt(P, 0), [[0.035, -0.14], [0.05, -0.13], [0.05, 0.13], [0.035, 0.14], [0.005, 0.12], [-0.01, 0.04], [-0.01, -0.04], [0.005, -0.12]], L, fin));
+        const i1 = at(0.3);
+        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.05], [-0.08, 0.19], [-0.12, 0.2], [-0.06, 0.06]], L, fin));
+        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.04, 0.012], [-0.09, 0.15], [-0.035, 0], [-0.07, -0.1], [0.04, -0.012]], L, fin));
+        break;
+      }
+      case 'whaleshark': {
+        const i1 = at(0.26);
+        const fl = 0.015 * Math.sin(t * 0.8);
+        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.09], [-0.09 + fl, 0.26], [-0.14 + fl, 0.27], [-0.07, 0.1]], L, fin));
+        const i2 = at(0.66);
+        out.push(...both(P[i2], angAt(P, i2), [[0, 0.05], [-0.04, 0.09], [-0.07, 0.085], [-0.05, 0.04]], L, fin));
+        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.04, 0.012], [-0.1, 0.2], [-0.045, 0], [-0.09, -0.15], [0.04, -0.012]], L, fin));
+        break;
+      }
       case 'plesio': {
         const f1 = 0.045 * Math.sin(t * 1.4);
         const f2 = 0.045 * Math.sin(t * 1.4 + 1.6);
@@ -514,7 +592,7 @@ export class Creature {
   }
 
   /** body point at (u along spine, v across width) */
-  private bodyPoint(u: number, v: number): Vec {
+  bodyPoint(u: number, v: number): Vec {
     const P = this.pts;
     const f = clamp(u, 0, 1) * (P.length - 1);
     const i = Math.min(P.length - 2, Math.floor(f));

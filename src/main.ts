@@ -68,7 +68,7 @@ interface Wake { x: number; y: number; a: number; t: number; s: number }
 const wake: Wake[] = [];
 let wakeAcc = 0;
 
-type PKind = 'bubble' | 'ripple' | 'bait';
+type PKind = 'bubble' | 'ripple' | 'bait' | 'blood';
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; r: number; kind: PKind; grp?: number }
 const parts: Particle[] = [];
 const sonars: { x: number; y: number; t: number }[] = [];
@@ -80,7 +80,29 @@ let baitSeq = 0;
 const creatures: Creature[] = [];
 const pending: { id: SpeciesId; at: number; x: number; y: number; trig: string }[] = [];
 const cooldown: Partial<Record<SpeciesId, number>> = {};
-let rayTimer = rand(4, 8);
+// creatures that roam their home areas without any item (keeps early play busy)
+const WANDER: { id: SpeciesId; areas: string[]; every: [number, number]; max: number }[] = [
+  { id: 'ray', areas: ['A1', 'B1', 'A2', 'B2'], every: [3, 6], max: 2 },
+  { id: 'school', areas: ['A2', 'B2', 'A3', 'B3'], every: [6, 12], max: 1 },
+  { id: 'shark', areas: ['A3', 'B3'], every: [18, 30], max: 1 },
+  { id: 'hammer', areas: ['C1', 'D1'], every: [7, 13], max: 1 },
+  { id: 'whaleshark', areas: ['D2', 'D3'], every: [7, 13], max: 1 },
+];
+const wanderT: Partial<Record<SpeciesId, number>> = {};
+const RARE_P = 0.08;
+let devRare = false;
+const RARE_MSG: Record<SpeciesId, string> = {
+  ray: '— 影が、いくつも連なっている —',
+  shark: '— 海面に赤い染みが広がっている —',
+  whale: '— 規格外の巨影が、真下を通る —',
+  squid: '— 細長い影が、群れている —',
+  octopus: '— 腕の先が、ぼんやりと光っている —',
+  serpent: '— 深みで、何かが青白く光った —',
+  plesio: '— 影が、二つ —',
+  school: '— 海そのものが、黒く渦巻いている —',
+  hammer: '— 奇妙な頭の影が、群れをなしている —',
+  whaleshark: '— 大きな影に、小さな影が寄り添う —',
+};
 let baitPos: Vec = { x: 0, y: 0 };
 let wreckSoundAt = -99, wreckBaitAt = -99;
 const lightAcc = { buoy: 0, vent: 0 };
@@ -140,24 +162,39 @@ function trigger(id: SpeciesId, x: number, y: number, trig: string, msg = '— �
 
 function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   const def = specById(id);
-  const size = rollSize(def);
+  const rare = devRare || Math.random() < RARE_P;
+  let size = rollSize(def);
+  if (rare && id === 'whale') size = Math.round(def.max * rand(1.5, 2) * 10) / 10;
+  if (rare && id === 'school') size = Math.round(size * 1.8 * 10) / 10;
   const p = rel(px, py);
   const side = Math.random() < 0.5 ? 1 : -1;
   let hx = p.x, hy = p.y, hd = rand(0, TAU);
   let c: Creature;
+  /** roamers start out of view and pass close under the boat */
+  const crossing = () => {
+    const a = rand(0, TAU);
+    const r0 = trig === 'debug' ? 20 : 115 + size * 0.5;
+    hx = boat.x + Math.cos(a) * r0;
+    hy = boat.y + Math.sin(a) * r0;
+    hd = a + Math.PI + rand(-0.25, 0.25);
+    c = new Creature(def, size, hx, hy, hd);
+    c.riseT = 3;
+    c.life = 60;
+    return c;
+  };
   switch (id) {
-    case 'ray': {
-      const a = rand(0, TAU);
-      const r0 = trig === 'debug' ? 20 : 125;
-      hx = boat.x + Math.cos(a) * r0;
-      hy = boat.y + Math.sin(a) * r0;
-      hd = a + Math.PI + rand(-0.25, 0.25);
-      c = new Creature(def, size, hx, hy, hd);
-      c.riseT = 3;
-      c.life = 60;
+    case 'ray':
+    case 'school':
+    case 'hammer':
+    case 'whaleshark': {
+      c = crossing();
       break;
     }
     case 'shark': {
+      if (trig === '徘徊') {
+        c = crossing();
+        break;
+      }
       const a = rand(0, TAU);
       hx = p.x + Math.cos(a) * 85;
       hy = p.y + Math.sin(a) * 85;
@@ -222,9 +259,73 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
     }
   }
   c.trigger = trig;
-  c.preroll(id === 'serpent' ? 3 : 1.5);
+  const pre = id === 'serpent' ? 3 : 1.5;
+  c.preroll(pre);
   creatures.push(c);
+  if (rare) applyRare(c, p);
   return c;
+}
+
+/** rare appearance patterns: groups, giants, glow, a blood stain... */
+function applyRare(c: Creature, at: Vec) {
+  const def = c.def;
+  const extra: Creature[] = [];
+  const hd = c.heading;
+  const ch = Math.cos(hd);
+  const sh = Math.sin(hd);
+  const add = (size: number, back: number, side: number) => {
+    const h = c.head;
+    const k = new Creature(def, size, h.x - ch * back - sh * side, h.y - sh * back + ch * side, hd);
+    k.riseT = c.riseT;
+    k.life = c.life;
+    k.sinkT = c.sinkT;
+    k.speed = c.speed;
+    k.turnRate = c.turnRate;
+    k.fleeAt = c.fleeAt + rand(-1, 1);
+    k.target = c.target ? { x: c.target.x - ch * back - sh * side, y: c.target.y - sh * back + ch * side } : null;
+    k.t = c.t + rand(0.5, 3);
+    k.trigger = c.trigger;
+    k.preroll(1);
+    extra.push(k);
+  };
+  switch (def.id) {
+    case 'ray': {
+      const n = 3 + Math.floor(Math.random() * 4);
+      for (let i = 1; i < n; i++) {
+        const row = Math.ceil(i / 2);
+        add(rollSize(def), row * c.size * 0.9, (i % 2 ? 1 : -1) * row * c.size * 0.75);
+      }
+      break;
+    }
+    case 'squid':
+      add(rollSize(def), c.size * 0.6, c.size * 0.5);
+      add(rollSize(def), c.size * 0.9, -c.size * 0.45);
+      break;
+    case 'plesio':
+      add(rollSize(def), c.size * 0.3, c.size * 0.55);
+      break;
+    case 'hammer': {
+      const n = 3 + Math.floor(Math.random() * 3);
+      for (let i = 1; i < n; i++) add(rollSize(def), rand(0.4, 2) * c.size, rand(-1.2, 1.2) * c.size);
+      break;
+    }
+    case 'whaleshark':
+      add(Math.round(c.size * rand(0.35, 0.5) * 10) / 10, c.size * 0.25, c.size * 0.42);
+      break;
+    case 'shark':
+      for (let i = 0; i < 9; i++) addParticle('blood', at.x + rand(-6, 6), at.y + rand(-6, 6), rand(18, 28), rand(2, 4));
+      break;
+    case 'serpent':
+    case 'octopus':
+      c.glow = true;
+      break;
+  }
+  c.rare = true;
+  for (const k of extra) {
+    k.rare = true;
+    creatures.push(k);
+  }
+  toast(RARE_MSG[def.id], 3.4);
 }
 
 function inCone(x: number, y: number, range = 62, half = 0.45) {
@@ -269,7 +370,14 @@ function dropBait() {
 
   const area = areaOf(boat.x, boat.y);
   let reacted = false;
-  if (area === 'A3' || area === 'B3') reacted = trigger('shark', baitPos.x, baitPos.y, '餌', '— 餌の匂いに、何かが近づいてくる —');
+  for (const c of creatures) {
+    if (c.def.id === 'shark' && dist(c.head.x, c.head.y) < 200) {
+      c.target = rel(baitPos.x, baitPos.y);
+      c.turnRate = 0.9;
+      reacted = true;
+    }
+  }
+  if (!reacted && (area === 'A3' || area === 'B3')) reacted = trigger('shark', baitPos.x, baitPos.y, '餌', '— 餌の匂いに、何かが近づいてくる —');
   if (near(LM.wreck, 95)) {
     wreckBaitAt = time;
     if (time - wreckSoundAt < 25) reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、無数の何かが蠢く —') || reacted;
@@ -390,14 +498,17 @@ function update(dt: number) {
     }
   }
 
-  // ---- wandering ray in the shallows
+  // ---- roamers in their home areas
   const area = areaOf(boat.x, boat.y);
-  if (['A1', 'B1', 'A2', 'B2'].includes(area) && !busy('ray')) {
-    rayTimer -= dt;
-    if (rayTimer <= 0) {
-      spawn('ray', boat.x, boat.y, '徘徊');
-      cooldown.ray = time + 12;
-      rayTimer = rand(5, 10);
+  for (const w of WANDER) {
+    if (!w.areas.includes(area)) continue;
+    const n = creatures.reduce((k, c) => k + (c.def.id === w.id && c.trigger === '徘徊' ? 1 : 0), 0);
+    if (n >= w.max || pending.some((p) => p.id === w.id)) continue;
+    const left = (wanderT[w.id] ?? rand(w.every[0], w.every[1])) - dt;
+    wanderT[w.id] = left;
+    if (left <= 0) {
+      spawn(w.id, boat.x, boat.y, '徘徊');
+      wanderT[w.id] = rand(w.every[0], w.every[1]);
     }
   }
 
@@ -412,7 +523,7 @@ function update(dt: number) {
       creatures.splice(i, 1);
       continue;
     }
-    if (c.def.id === 'ray' && c.phase === 'swim' && c.age > 12 && Math.min(dh, dtl) > 150) c.phase = 'sink';
+    if (c.trigger === '徘徊' && c.phase === 'swim' && c.age > 12 && Math.min(dh, dtl) > 150 + c.size * 0.5) c.phase = 'sink';
     const v = c.vis;
     const prox = clamp(1 - Math.min(dh, dtl) / 160, 0, 1);
     rumble = Math.max(rumble, prox * v * (c.size / 60 + 0.3));
@@ -627,6 +738,25 @@ function drawCreature(c: Creature) {
     lw,
   });
   g.restore();
+  // rare: bioluminescent spots along the body / arms
+  if (c.glow && v > 0.1) {
+    g.save();
+    g.translate(sx, sy);
+    g.globalCompositeOperation = 'lighter';
+    const pts: Vec[] = [];
+    if (c.def.id === 'octopus') for (const a of c.arms) for (let j = 4; j < a.length; j += 2) pts.push(a[j]);
+    else for (let i = 2; i < 60; i += 2) for (const s of [-0.55, 0.55]) pts.push(c.bodyPoint(i / 63, s));
+    pts.forEach((pt, i) => {
+      const a = v * (0.18 + 0.16 * Math.sin(time * 2.2 + i * 0.7));
+      const r = 0.9;
+      const rg = g.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, r);
+      rg.addColorStop(0, `rgba(150,235,255,${a})`);
+      rg.addColorStop(1, 'rgba(120,220,255,0)');
+      g.fillStyle = rg;
+      g.fillRect(pt.x - r, pt.y - r, r * 2, r * 2);
+    });
+    g.restore();
+  }
   // under the searchlight the body, fins and markings come out sharply
   if (light && v > 0.15) {
     g.save();
@@ -729,6 +859,17 @@ function drawParticles() {
         g.ellipse(q.x, q.y, r, r * 0.92, 0.3, 0, TAU);
         g.stroke();
       }
+    } else if (p.kind === 'blood') {
+      const r = p.r * (1 + u * 3);
+      const a = Math.min(1, u * 8) * (1 - u) * 0.55;
+      const rg = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, r);
+      rg.addColorStop(0, `rgba(165,22,26,${a})`);
+      rg.addColorStop(0.7, `rgba(130,14,20,${a * 0.6})`);
+      rg.addColorStop(1, 'rgba(80,8,14,0)');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(q.x, q.y, r, 0, TAU);
+      g.fill();
     } else if (p.kind === 'bait') {
       g.fillStyle = `rgba(236,214,160,${(1 - u) * 0.85})`;
       g.fillRect(q.x - p.r / 2, q.y - p.r / 2, p.r, p.r);
@@ -1522,6 +1663,7 @@ requestAnimationFrame(frame);
 const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).get('spawn') as SpeciesId | null;
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
   const q = new URLSearchParams(location.search);
+  if (q.has('rare')) devRare = true;
   if (q.has('notut')) {
     setFlag(FLAG_TUTORIAL);
     setFlag(FLAG_DEX);
