@@ -733,3 +733,115 @@ body.playing #hud {
     max-width: 84vw;
   }
 }
+
+/* ---------- zoom / cooldown / badge / tutorial ---------- */
+.ibtn {
+  position: relative;
+  overflow: hidden;
+}
+.ibtn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: conic-gradient(rgba(2, 8, 14, 0.72) calc(var(--cd, 0) * 360deg), transparent 0);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.ibtn.cooling::after {
+  opacity: 1;
+}
+.ibtn.cooling {
+  color: rgba(212, 236, 244, 0.45);
+}
+.ibtn.zoom span {
+  font-size: calc(var(--u) * 0.82);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+#dexBtn {
+  position: relative;
+}
+.badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #e0473a;
+  color: #fff;
+  font: 700 11px/18px var(--mono);
+  text-align: center;
+  box-shadow: 0 0 0 2px rgba(6, 20, 32, 0.9);
+}
+.badge[hidden] {
+  display: none;
+}
+#dexBtn.nudge {
+  animation: nudge 2.4s ease-in-out infinite;
+}
+@keyframes nudge {
+  0%,
+  100% {
+    border-color: var(--line);
+    box-shadow: none;
+  }
+  50% {
+    border-color: rgba(240, 120, 100, 0.85);
+    box-shadow: 0 0 12px rgba(240, 110, 90, 0.35);
+  }
+}
+.tut-sheet {
+  width: min(520px, 92vw);
+  padding: 18px 20px 14px;
+  font-family: var(--jp);
+  cursor: pointer;
+  overflow-y: auto;
+}
+.tut-sheet h2 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  letter-spacing: 0.2em;
+}
+.tut-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.tut-list li {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 10px;
+  align-items: baseline;
+}
+.tut-list b {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: var(--gold);
+}
+.tut-key {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-left: 2px solid var(--gold);
+  background: rgba(226, 184, 102, 0.08);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.tut-key strong {
+  color: #fff;
+  font-weight: 700;
+}
+.tut-close {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--dim);
+  letter-spacing: 0.2em;
+}

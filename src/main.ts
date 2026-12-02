@@ -18,7 +18,9 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 // ===========================================================================
 const cv = $<HTMLCanvasElement>('sea');
 const g = cv.getContext('2d', { alpha: false })!;
-let W = 0, H = 0, DPR = 1, PPM = 4;
+let W = 0, H = 0, DPR = 1, PPM = 4, BASE_PPM = 4;
+let zoom = 1;
+let zoomTarget = 1;
 let vignette: HTMLCanvasElement | null = null;
 
 const seaTex = makeSeaTexture();
@@ -31,7 +33,8 @@ function resize() {
   H = window.innerHeight;
   cv.width = Math.round(W * DPR);
   cv.height = Math.round(H * DPR);
-  PPM = Math.min(W, H) / VIEW_M;
+  BASE_PPM = Math.min(W, H) / VIEW_M;
+  PPM = BASE_PPM * zoom;
   vignette = document.createElement('canvas');
   vignette.width = Math.max(1, Math.round(W / 2));
   vignette.height = Math.max(1, Math.round(H / 2));
@@ -51,8 +54,8 @@ const sound = new Sound();
 // ===========================================================================
 // state
 // ===========================================================================
-const MAX_SPEED = 20; // m/s -> one lap of the 1000m torus in ~50s
-const TURN = 1.9;
+const MAX_SPEED = 28; // m/s -> one lap of the 1000m torus in ~36s
+const TURN = 2.3;
 const BOAT_R = 3.2;
 
 const boat = { x: CELL * 1.45, y: CELL * 1.55, heading: -Math.PI / 4, speed: 0 };
@@ -66,9 +69,13 @@ const wake: Wake[] = [];
 let wakeAcc = 0;
 
 type PKind = 'bubble' | 'ripple' | 'bait';
-interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; r: number; kind: PKind }
+interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; r: number; kind: PKind; grp?: number }
 const parts: Particle[] = [];
 const sonars: { x: number; y: number; t: number }[] = [];
+const MAX_EFFECTS = 5; // bait clouds / sonar rings alive at once
+const ITEM_CD = 2.5; // seconds
+const baitGroups: number[] = [];
+let baitSeq = 0;
 
 const creatures: Creature[] = [];
 const pending: { id: SpeciesId; at: number; x: number; y: number; trig: string }[] = [];
@@ -240,14 +247,21 @@ function toggleLight() {
 }
 
 function dropBait() {
-  if (!started || modal || time - lastBait < 0.6) return;
+  if (!started || modal || time - lastBait < ITEM_CD) return;
   lastBait = time;
   const s = fwd(-5);
   baitPos = { x: wrap(s.x), y: wrap(s.y) };
+  const grp = ++baitSeq;
+  baitGroups.push(grp);
+  if (baitGroups.length > MAX_EFFECTS) {
+    const old = baitGroups.shift();
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].grp === old) parts.splice(i, 1);
+  }
   for (let i = 0; i < 46; i++) {
     const a = rand(0, TAU);
     const sp = rand(0.3, 2.2);
     addParticle('bait', s.x + rand(-1.5, 1.5), s.y + rand(-1.5, 1.5), rand(8, 13), rand(0.2, 0.45), Math.cos(a) * sp, Math.sin(a) * sp);
+    parts[parts.length - 1].grp = grp;
   }
   for (let i = 0; i < 3; i++) addParticle('ripple', s.x + rand(-2, 2), s.y + rand(-2, 2), 3 + i, 1 + i);
   sound.splash();
@@ -265,9 +279,10 @@ function dropBait() {
 }
 
 function emitSonar() {
-  if (!started || modal || time - lastSonar < 1.2) return;
+  if (!started || modal || time - lastSonar < ITEM_CD) return;
   lastSonar = time;
   sonars.push({ x: boat.x, y: boat.y, t: 0 });
+  if (sonars.length > MAX_EFFECTS) sonars.shift();
   sound.ping();
   pulse('sonarBtn');
   let reacted = false;
@@ -318,7 +333,7 @@ function update(dt: number) {
     boat.heading += ((kR ? 1 : 0) - (kL ? 1 : 0)) * TURN * dt;
     target = kU ? MAX_SPEED : kD ? -5 : 0;
   }
-  const rate = Math.abs(target) > Math.abs(boat.speed) ? 0.8 : 1.3;
+  const rate = Math.abs(target) > Math.abs(boat.speed) ? 1.0 : 1.4;
   boat.speed += (target - boat.speed) * Math.min(1, rate * dt);
   boat.x += Math.cos(boat.heading) * boat.speed * dt;
   boat.y += Math.sin(boat.heading) * boat.speed * dt;
@@ -1066,6 +1081,7 @@ function openChart() {
 
 function openDex() {
   if (!started) return;
+  markDexSeen();
   renderDex();
   openModal('dexModal');
 }
@@ -1339,6 +1355,90 @@ document.addEventListener('visibilitychange', () => {
   else if (started) sound.resume();
 });
 
+// ---- zoom (button / wheel / pinch)
+const ZOOMS = [0.5, 1, 1.5];
+function setZoom(z: number) {
+  zoomTarget = clamp(z, 0.5, 1.5);
+  $('zoomVal').textContent = `${zoomTarget.toFixed(1)}x`;
+}
+$('zoomBtn').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!started || modal) return;
+  const i = ZOOMS.findIndex((z) => z > zoomTarget + 0.01);
+  setZoom(i < 0 ? ZOOMS[0] : ZOOMS[i]);
+});
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if (!started || modal) return;
+    setZoom(zoomTarget * Math.exp(-e.deltaY * 0.0015));
+  },
+  { passive: true },
+);
+const pinch = new Map<number, Vec>();
+let pinchD0 = 0;
+let pinchZ0 = 1;
+cv.addEventListener('pointerdown', (e) => {
+  pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch.size === 2) {
+    const [a, b] = [...pinch.values()];
+    pinchD0 = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    pinchZ0 = zoomTarget;
+  }
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!pinch.has(e.pointerId)) return;
+  pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch.size === 2 && started && !modal) {
+    const [a, b] = [...pinch.values()];
+    setZoom(pinchZ0 * (Math.hypot(a.x - b.x, a.y - b.y) / pinchD0));
+  }
+});
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) cv.addEventListener(ev, (e) => pinch.delete(e.pointerId));
+
+// ---- item cooldown dials
+function updateCooldowns() {
+  const set = (id: string, since: number) => {
+    const r = clamp(1 - (time - since) / ITEM_CD, 0, 1);
+    const el = $(id);
+    el.style.setProperty('--cd', r.toFixed(3));
+    el.classList.toggle('cooling', r > 0);
+  };
+  set('baitBtn', lastBait);
+  set('sonarBtn', lastSonar);
+}
+
+// ---- first-run flags
+const FLAG_TUTORIAL = 'deepshadow.tutorial.v1';
+const FLAG_DEX = 'deepshadow.dexSeen.v1';
+const flag = (k: string) => {
+  try {
+    return localStorage.getItem(k) === '1';
+  } catch {
+    return false;
+  }
+};
+const setFlag = (k: string) => {
+  try {
+    localStorage.setItem(k, '1');
+  } catch {
+    /* ignore */
+  }
+};
+function refreshDexBadge() {
+  const unseen = !flag(FLAG_DEX);
+  $('dexBadge').hidden = !unseen;
+  $('dexBtn').classList.toggle('nudge', unseen);
+}
+function markDexSeen() {
+  setFlag(FLAG_DEX);
+  refreshDexBadge();
+}
+$('tutorialModal').addEventListener('click', () => {
+  setFlag(FLAG_TUTORIAL);
+  closeModal();
+});
+
 function startGame(withSound = true) {
   if (started) return;
   started = true;
@@ -1355,7 +1455,9 @@ function startGame(withSound = true) {
     titleScene.stop();
   }, 1400);
   updateDexCount();
-  window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 1600);
+  refreshDexBadge();
+  if (!flag(FLAG_TUTORIAL)) window.setTimeout(() => openModal('tutorialModal'), 1500);
+  else window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 1600);
 }
 $('startSound').addEventListener('click', () => startGame(true));
 $('startMute').addEventListener('click', () => startGame(false));
@@ -1379,8 +1481,11 @@ function frame(now: number) {
   try {
     if (started) {
       update(dt);
+      zoom += (zoomTarget - zoom) * Math.min(1, dt * 5);
+      PPM = BASE_PPM * zoom;
       render();
       updateHud(dt);
+      updateCooldowns();
     } else time += dt;
   } catch (err) {
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -1399,7 +1504,16 @@ requestAnimationFrame(frame);
 // dev helper (npm run dev only): ?spawn=serpent starts immediately with that creature in view
 const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).get('spawn') as SpeciesId | null;
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
+  const q = new URLSearchParams(location.search);
+  if (q.has('notut')) {
+    setFlag(FLAG_TUTORIAL);
+    setFlag(FLAG_DEX);
+  }
   startGame(true);
+  if (q.has('zoom')) {
+    setZoom(Number(q.get('zoom')));
+    zoom = zoomTarget;
+  }
   const c = spawn(dbg, fwd(20).x, fwd(20).y, 'debug');
   c.emerge = 1;
   c.phase = 'swim';

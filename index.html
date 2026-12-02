@@ -40,7 +40,7 @@
             <div><span class="k">BEARING</span><span id="sBear" class="v">N</span></div>
             <div><span class="k">SPEED</span><span id="sSpd" class="v">0.0kn</span></div>
           </div>
-          <button id="dexBtn" class="panel line-btn"><span>図鑑</span><span id="dexCount" class="v">0/7</span></button>
+          <button id="dexBtn" class="panel line-btn"><span>図鑑</span><span id="dexCount" class="v">0/7</span><span id="dexBadge" class="badge" hidden>!</span></button>
         </div>
 
         <div id="tr">
@@ -53,6 +53,10 @@
         <div id="stick" aria-label="移動スティック"><div id="knob"></div></div>
 
         <div id="br">
+          <div class="item">
+            <button id="zoomBtn" class="ibtn zoom" aria-label="ズーム切替"><span id="zoomVal">1.0x</span></button>
+            <span class="lbl">ZOOM<small>ズーム</small></span>
+          </div>
           <div class="item">
             <button id="lightBtn" class="ibtn toggle" aria-pressed="false" aria-label="ライト">
               <svg viewBox="0 0 32 32"><path d="M9 12h7l9-6v20l-9-6H9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 16h2" stroke="currentColor" stroke-width="1.6"/></svg>
@@ -104,6 +108,23 @@
           </header>
           <div id="dexList"></div>
           <footer><button id="resetBtn" class="text-btn">記録をリセット</button></footer>
+        </div>
+      </div>
+
+      <!-- first-time guide -->
+      <div id="tutorialModal" class="modal" hidden>
+        <div class="sheet tut-sheet" role="dialog" aria-label="航海の手引き">
+          <h2>航海の手引き</h2>
+          <ul class="tut-list">
+            <li><b>移動</b><span>左下のスティック（PC は WASD／矢印キー）</span></li>
+            <li><b>LIGHT</b><span>船の前方を照らす。光に寄ってくる影もいる</span></li>
+            <li><b>BAIT</b><span>船のまわりに餌を撒く</span></li>
+            <li><b>SONAR</b><span>低い音波を海中へ放つ</span></li>
+            <li><b>CAMERA</b><span>影が画面に入ったら撮影して記録する</span></li>
+            <li><b>ZOOM</b><span>引き／寄りを切り替え（ピンチ・ホイールでも可）</span></li>
+          </ul>
+          <p class="tut-key"><strong>図鑑には、まだ見ぬ生物の出現ヒント（場所とアイテム）が記されている。</strong>迷ったら図鑑を開こう。</p>
+          <p class="tut-close">タップして閉じる</p>
         </div>
       </div>
 
