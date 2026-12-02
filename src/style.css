@@ -596,7 +596,7 @@ button:focus-visible {
   line-height: 1.12;
   letter-spacing: 0.34em;
   margin-right: -0.34em; /* optical centring of the tracked text */
-  animation: title-in 3.6s cubic-bezier(0.2, 0.6, 0.2, 1) 0.4s both;
+  animation: title-in 0.9s cubic-bezier(0.2, 0.6, 0.2, 1) 0s both;
 }
 .film-title span {
   display: inline-block;
@@ -632,7 +632,7 @@ button:focus-visible {
   margin-right: -0.36em;
   color: rgba(232, 240, 242, 0.9);
   text-shadow: 0 1px 12px rgba(0, 10, 20, 0.5);
-  animation: fade-in 2.2s ease 2.4s both;
+  animation: fade-in 0.7s ease 0.2s both;
 }
 .sound-choice {
   position: absolute;
@@ -643,7 +643,7 @@ button:focus-visible {
   justify-content: center;
   align-items: center;
   gap: clamp(20px, 5vw, 48px);
-  animation: fade-in 2s ease 3.6s both;
+  animation: fade-in 0.7s ease 0.35s both;
 }
 .choice {
   font-family: inherit;

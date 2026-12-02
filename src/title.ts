@@ -95,9 +95,9 @@ export class TitleScene {
   private shadow: Creature | null = null;
   private ppm = 1; // px per meter for the shadow
   private dir = 1;
-  private gap = 0.8;
+  private gap = 0;
   // only the most striking silhouettes; the serpent comes round most often
-  private order: SpeciesId[] = ['serpent', 'plesio', 'serpent', 'whale'];
+  private order: SpeciesId[] = ['serpent', 'whale'];
   private next = 0;
   private gulls: Gull[] = [];
   private clouds: Cloud[] = [];
@@ -158,6 +158,8 @@ export class TitleScene {
     return this.H * (this.H > this.W ? 0.74 : 0.8);
   }
 
+  private first = true;
+
   private spawnShadow() {
     const id = this.order[this.next++ % this.order.length];
     const def = specById(id);
@@ -170,13 +172,18 @@ export class TitleScene {
     this.ppm = Math.min(this.ppm, (this.H * 0.25) / (size * (tall[id] ?? 0.4)));
     this.dir = Math.random() < 0.5 ? 1 : -1;
     const wm = this.W / this.ppm;
-    const x0 = this.dir > 0 ? -wm * 0.05 : wm * 1.05;
+    // the very first shadow is already mid-screen so the title never looks empty
+    const x0 = this.first ? (this.dir > 0 ? wm * 0.62 : wm * 0.38) : this.dir > 0 ? -wm * 0.05 : wm * 1.05;
+    const pre = this.first ? 14 : 2;
+    this.first = false;
     const c = new Creature({ ...def, wobAmp: id === 'serpent' ? 0.5 : def.wobAmp, wobFreq: id === 'serpent' ? 0.7 : def.wobFreq }, size, x0, this.shadowDepth / this.ppm, this.dir > 0 ? 0 : Math.PI);
     c.turnRate = 0.2;
     c.emerge = 1;
     // cross the whole screen in roughly 26 seconds
     c.speed = (wm + size) / 26;
-    c.preroll(2);
+    // swim it in from further back so the body already has its undulation
+    for (const p of c.pts) p.x -= this.dir * c.speed * pre;
+    c.preroll(pre);
     let my = 0;
     for (const p of c.pts) my += p.y;
     my /= c.pts.length;

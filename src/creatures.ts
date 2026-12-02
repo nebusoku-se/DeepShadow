@@ -657,16 +657,78 @@ export interface ShadowStyle {
 }
 
 const LAYERS = 6;
+let offscreen: HTMLCanvasElement | null = null;
+function scratch(w: number, h: number) {
+  if (!offscreen) offscreen = document.createElement('canvas');
+  if (offscreen.width !== w || offscreen.height !== h) {
+    offscreen.width = w;
+    offscreen.height = h;
+  }
+  return offscreen;
+}
+
+/** body + volume + markings, all at the given opacity multiplier */
+function paintShadow(g: CanvasRenderingContext2D, c: Creature, s: ShadowStyle, shapeOf: (inf: number) => Poly[], custom: boolean, k: number) {
+  // darker core along the backbone (body only, so fins don't show up as separate pieces)
+  if (s.core > 0 && c.def.id !== 'school') {
+    tracePolys(g, [shapeOf(-c.size * 0.02)[0]]);
+    g.fillStyle = `rgba(0,0,0,${k * s.core * 0.6})`;
+    g.fill();
+  }
+  const mrgb = s.markRgb ?? '170,205,222';
+  if (s.marks > 0.004 && !custom) {
+    if (c.traceMarks(g, 'dot')) {
+      g.fillStyle = `rgba(${mrgb},${Math.min(1, s.marks * k)})`;
+      g.fill();
+    }
+    if (c.traceMarks(g, 'line')) {
+      g.strokeStyle = `rgba(${mrgb},${Math.min(1, s.marks * 0.8 * k)})`;
+      g.lineWidth = Math.max(c.size * 0.003, s.lw * 1.2);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.stroke();
+    }
+  }
+}
+
 export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: ShadowStyle, polysFn?: (inf: number) => Poly[]) {
   const shapeOf = polysFn ?? ((inf: number) => c.polys(inf));
   if (s.alpha <= 0.005) return;
-  // each layer adds a little opacity; inner layers overlap more -> smooth falloff to the edge
+  const mrgb = s.markRgb ?? '170,205,222';
+
+  if (s.rim > 0.004) {
+    // Outline the whole silhouette as ONE shape: paint it opaque on a scratch layer
+    // (rim stroke, then the body filled over it so the inner seams between body and
+    // fins disappear), then composite the layer at the wanted opacity.
+    const L = scratch(g.canvas.width, g.canvas.height);
+    const o = L.getContext('2d')!;
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.clearRect(0, 0, L.width, L.height);
+    o.setTransform(g.getTransform());
+    const polys = shapeOf(0);
+    tracePolys(o, polys);
+    o.lineJoin = 'round';
+    o.strokeStyle = `rgba(${mrgb},${Math.min(1, s.rim / s.alpha)})`;
+    o.lineWidth = s.lw * 2.4;
+    o.stroke();
+    tracePolys(o, polys);
+    o.fillStyle = `rgb(${s.rgb})`;
+    o.fill();
+    paintShadow(o, c, s, shapeOf, !!polysFn, 1 / s.alpha);
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = s.alpha;
+    g.drawImage(L, 0, 0);
+    g.restore();
+    return;
+  }
+
   if (s.soft <= 0.01) {
-    // crisp silhouette
     tracePolys(g, shapeOf(0));
     g.fillStyle = `rgba(${s.rgb},${s.alpha})`;
     g.fill();
   } else {
+    // stacked thin layers -> smooth falloff to the edge (no ctx.filter)
     const a = 1 - Math.pow(1 - s.alpha, 1 / LAYERS);
     g.fillStyle = `rgba(${s.rgb},${a})`;
     for (let k = LAYERS - 1; k >= 0; k--) {
@@ -674,32 +736,7 @@ export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: Shad
       g.fill();
     }
   }
-  // darker core along the backbone gives the body volume
-  if (s.core > 0) {
-    tracePolys(g, shapeOf(-c.size * 0.02));
-    g.fillStyle = `rgba(${s.rgb},${s.alpha * s.core})`;
-    g.fill();
-  }
-  const mrgb = s.markRgb ?? '170,205,222';
-  if (s.marks > 0.004 && !polysFn) {
-    if (c.traceMarks(g, 'dot')) {
-      g.fillStyle = `rgba(${mrgb},${s.marks})`;
-      g.fill();
-    }
-    if (c.traceMarks(g, 'line')) {
-      g.strokeStyle = `rgba(${mrgb},${s.marks * 0.8})`;
-      g.lineWidth = Math.max(c.size * 0.003, s.lw * 1.2);
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      g.stroke();
-    }
-  }
-  if (s.rim > 0.004) {
-    tracePolys(g, shapeOf(0));
-    g.strokeStyle = `rgba(${mrgb},${s.rim})`;
-    g.lineWidth = s.lw * 1.2;
-    g.stroke();
-  }
+  paintShadow(g, c, s, shapeOf, !!polysFn, 1);
 }
 
 /** creature laid out straight (head pointing left) for the size-comparison diagram */

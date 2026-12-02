@@ -10,7 +10,7 @@ import { getSave, record, resetSave, foundCount } from './store';
 import { buildCard } from './card';
 import { drawBoat } from './boat';
 import { TitleScene } from './title';
-import { Gulls, SmallFish } from './ambient';
+import { Gulls, SmallFish, Drift } from './ambient';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -93,6 +93,7 @@ const WHIRLS = [
 const WHIRL_R = 55;
 const whirlActive = (w: { off: number }) => (time + w.off) % 110 < 60;
 const smallFish = new SmallFish();
+const drift = new Drift();
 const pending: { id: SpeciesId; at: number; x: number; y: number; trig: string }[] = [];
 const cooldown: Partial<Record<SpeciesId, number>> = {};
 // creatures that roam their home areas without any item (keeps early play busy)
@@ -594,6 +595,7 @@ function update(dt: number) {
     for (let i = 0; i < n; i++) addParticle('drop', boat.x + rand(-90, 90), boat.y + rand(-60, 60), rand(0.4, 0.7), 0.1);
   }
   smallFish.update(dt, boat.x, boat.y);
+  drift.update(dt, boat, BOAT_R);
 
   // ---- roamers in their home areas
   const area = areaOf(boat.x, boat.y);
@@ -850,7 +852,7 @@ function drawCreature(c: Creature) {
     soft: 0,
     core: 0.35,
     marks: 0.09 * v * df,
-    rim: 0.05 * v * df,
+    rim: 0,
     lw,
   });
   g.restore();
@@ -879,13 +881,13 @@ function drawCreature(c: Creature) {
     coneClip();
     g.translate(sx, sy);
     drawSilhouette(g, c, {
-      rgb: '9,24,40',
-      alpha: v * 0.55,
+      rgb: '12,28,44',
+      alpha: v * 0.6,
       soft: 0,
       core: 0.3,
-      marks: 0.32 * v,
+      marks: 0.3 * v,
       markRgb: '205,222,226',
-      rim: 0.28 * v,
+      rim: 0.45 * v,
       lw,
     });
     g.restore();
@@ -954,43 +956,74 @@ function drawWhirls() {
     const q = rel(w.x, w.y);
     if (Math.abs(q.x - boat.x) > 200 / zoom + WHIRL_R || Math.abs(q.y - boat.y) > 200 / zoom + WHIRL_R) continue;
     const s = w.s;
-    // churned, lighter water around a dark eye
-    const churn = g.createRadialGradient(q.x, q.y, 10, q.x, q.y, WHIRL_R);
-    churn.addColorStop(0, `rgba(150,205,215,${0.16 * s})`);
-    churn.addColorStop(1, 'rgba(150,205,215,0)');
-    g.fillStyle = churn;
+    const R = WHIRL_R;
+    // churned water around a sunken bowl
+    const bowl = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, R);
+    bowl.addColorStop(0, `rgba(0,5,12,${0.9 * s})`);
+    bowl.addColorStop(0.18, `rgba(2,12,24,${0.62 * s})`);
+    bowl.addColorStop(0.34, `rgba(40,95,115,${0.12 * s})`);
+    bowl.addColorStop(0.65, `rgba(150,205,215,${0.16 * s})`);
+    bowl.addColorStop(1, 'rgba(150,205,215,0)');
+    g.fillStyle = bowl;
     g.beginPath();
-    g.arc(q.x, q.y, WHIRL_R, 0, TAU);
+    g.arc(q.x, q.y, R, 0, TAU);
     g.fill();
-    const eye = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, 20);
-    eye.addColorStop(0, `rgba(1,8,16,${0.7 * s})`);
-    eye.addColorStop(0.6, `rgba(2,10,20,${0.3 * s})`);
-    eye.addColorStop(1, 'rgba(2,10,20,0)');
-    g.fillStyle = eye;
-    g.beginPath();
-    g.arc(q.x, q.y, 20, 0, TAU);
-    g.fill();
+
     g.lineCap = 'round';
-    for (let arm = 0; arm < 6; arm++) {
-      const base = (arm / 6) * TAU - time * 0.9;
-      for (let k = 0; k < 34; k++) {
-        const r0 = 2.5 + k * 1.5;
-        const r1 = r0 + 1.5;
-        const a0 = base + r0 * 0.085;
-        const a1 = base + r1 * 0.085;
-        const fade = (1 - r0 / WHIRL_R) * s;
-        g.strokeStyle = `rgba(228,245,250,${0.55 * fade})`;
-        g.lineWidth = 0.5 + 1.1 * (1 - r0 / WHIRL_R);
-        g.beginPath();
-        g.moveTo(q.x + Math.cos(a0) * r0, q.y + Math.sin(a0) * r0);
-        g.lineTo(q.x + Math.cos(a1) * r1, q.y + Math.sin(a1) * r1);
-        g.stroke();
+    // three broad, soft spiral arms (filled ribbons, wider outside)
+    const spin = time * 0.55;
+    for (let arm = 0; arm < 3; arm++) {
+      const base = (arm / 3) * TAU - spin;
+      const outer: Vec[] = [];
+      const inner: Vec[] = [];
+      for (let k = 0; k <= 26; k++) {
+        const r = 6 + (k / 26) * (R - 8);
+        const a = base + Math.log(r / 6) * 1.9;
+        const wdt = 0.6 + (r / R) * 5.5;
+        outer.push({ x: q.x + Math.cos(a) * (r + wdt), y: q.y + Math.sin(a) * (r + wdt) });
+        inner.push({ x: q.x + Math.cos(a + 0.12) * r, y: q.y + Math.sin(a + 0.12) * r });
       }
+      g.beginPath();
+      outer.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+      for (let i = inner.length - 1; i >= 0; i--) g.lineTo(inner[i].x, inner[i].y);
+      g.closePath();
+      g.fillStyle = `rgba(205,236,242,${0.24 * s})`;
+      g.fill();
     }
-    g.strokeStyle = `rgba(235,248,252,${0.35 * s})`;
-    g.lineWidth = 0.5;
+    // foam streaks that spiral inward, faster near the eye
+    for (let i = 0; i < 170; i++) {
+      const h1 = hash2(i, 91);
+      const h2 = hash2(i, 37);
+      const life = (time * 0.09 + h1) % 1; // 0 = outer edge, 1 = swallowed
+      const r = R * 0.95 - life * (R * 0.95 - 5);
+      const a = h2 * TAU - time * (9 / (r + 4)) - Math.log(r / 5) * 1.9;
+      const len = Math.min(1.1, (2 + r * 0.12) / r);
+      const fade = Math.sin(life * Math.PI) * s;
+      g.strokeStyle = `rgba(236,248,252,${0.75 * fade})`;
+      g.lineWidth = 0.25 + 0.6 * (1 - life);
+      // a short piece of spiral: the radius shrinks along the streak
+      g.beginPath();
+      for (let j = 0; j <= 5; j++) {
+        const f = j / 5;
+        const rr = r * (1 - 0.22 * f);
+        const aa = a + len * f;
+        const px = q.x + Math.cos(aa) * rr;
+        const py = q.y + Math.sin(aa) * rr;
+        if (j) g.lineTo(px, py);
+        else g.moveTo(px, py);
+      }
+      g.stroke();
+    }
+    // bright lip around the funnel
+    g.strokeStyle = `rgba(235,248,252,${0.55 * s})`;
+    g.lineWidth = 0.7;
     g.beginPath();
-    g.arc(q.x, q.y, 5 + Math.sin(time * 2) * 0.6, 0, TAU);
+    g.arc(q.x, q.y, 5.5 + Math.sin(time * 2.2) * 0.4, 0, TAU);
+    g.stroke();
+    g.strokeStyle = `rgba(235,248,252,${0.25 * s})`;
+    g.lineWidth = 0.4;
+    g.beginPath();
+    g.arc(q.x, q.y, 9 + Math.sin(time * 1.7 + 1) * 0.6, 0, TAU);
     g.stroke();
   }
 }
@@ -1264,6 +1297,7 @@ function render() {
   smallFish.draw(g, rel, time);
   drawWaves(cx, cy, hw, hh);
   drawWhirls();
+  drift.draw(g, rel, time);
   drawParticles();
   drawWake();
   drawSurfaceLandmarks();
@@ -1888,6 +1922,7 @@ const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).g
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
   const q = new URLSearchParams(location.search);
   if (q.has('rare')) devRare = true;
+  if (q.has('drift')) for (let i = 0; i < 3; i++) drift.spawn(boat.x, boat.y, rand(12, 30));
   if (q.has('storm')) {
     stormNext = 0;
     storm = 1;

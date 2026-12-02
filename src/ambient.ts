@@ -159,3 +159,117 @@ export class SmallFish {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// flotsam: logs (and the odd crate) riding the current
+// ---------------------------------------------------------------------------
+interface Flot { x: number; y: number; a: number; va: number; len: number; w: number; crate: boolean; seed: number }
+
+export class Drift {
+  private list: Flot[] = [];
+  private timer = rand(4, 10);
+
+  spawn(bx: number, by: number, d: number) {
+    const a = rand(0, TAU);
+    const crate = Math.random() < 0.2;
+    this.list.push({
+      x: wrap(bx + Math.cos(a) * d),
+      y: wrap(by + Math.sin(a) * d),
+      a: rand(0, TAU),
+      va: rand(-0.06, 0.06),
+      len: crate ? rand(2, 2.8) : rand(6, 12),
+      w: crate ? 0 : rand(0.7, 1.2),
+      crate,
+      seed: Math.random() * 1000,
+    });
+  }
+
+  update(dt: number, boat: { x: number; y: number }, boatR: number) {
+    this.timer -= dt;
+    if (this.timer <= 0) {
+      this.timer = rand(8, 16);
+      if (this.list.length < 4) this.spawn(boat.x, boat.y, rand(110, 170));
+    }
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const f = this.list[i];
+      // same eastward current as the surface ripples
+      f.x = wrap(f.x + 0.9 * dt);
+      f.y = wrap(f.y + Math.sin(f.seed + f.a) * 0.15 * dt);
+      f.a += f.va * dt;
+      const dx = wrapDelta(f.x - boat.x);
+      const dy = wrapDelta(f.y - boat.y);
+      const d = Math.hypot(dx, dy);
+      const min = boatR + (f.crate ? f.len * 0.7 : f.len * 0.35);
+      if (d < min && d > 0.01) {
+        // nudged aside by the hull
+        f.x = wrap(f.x + (dx / d) * (min - d));
+        f.y = wrap(f.y + (dy / d) * (min - d));
+        f.va += (Math.random() - 0.5) * 0.4;
+      }
+      f.va *= 1 - dt * 0.2;
+      if (d > 260) this.list.splice(i, 1);
+    }
+  }
+
+  draw(g: CanvasRenderingContext2D, rel: Rel, time: number) {
+    for (const f of this.list) {
+      const p = rel(f.x, f.y);
+      const bob = Math.sin(time * 1.3 + f.seed) * 0.08;
+      g.save();
+      g.translate(p.x, p.y);
+      g.rotate(f.a + Math.sin(time * 0.7 + f.seed) * 0.03);
+      const hl = f.crate ? f.len / 2 : f.len / 2;
+      const hw = f.crate ? f.len / 2 : f.w / 2;
+      // foam collar
+      g.strokeStyle = `rgba(230,246,250,${0.22 + 0.08 * Math.sin(time * 2 + f.seed)})`;
+      g.lineWidth = 0.25;
+      g.beginPath();
+      g.ellipse(0, 0, hl + 0.6, hw + 0.6, 0, 0, TAU);
+      g.stroke();
+      // shadow in the water
+      g.fillStyle = 'rgba(2,10,20,0.3)';
+      g.beginPath();
+      g.ellipse(0.35, 0.5, hl, hw * 1.1, 0, 0, TAU);
+      g.fill();
+      if (f.crate) {
+        g.fillStyle = '#6e5a44';
+        g.fillRect(-hl, -hw + bob, hl * 2, hw * 2);
+        g.strokeStyle = 'rgba(40,30,20,0.7)';
+        g.lineWidth = 0.08;
+        for (let k = -2; k <= 2; k++) {
+          g.beginPath();
+          g.moveTo(-hl, (k / 2.5) * hw + bob);
+          g.lineTo(hl, (k / 2.5) * hw + bob);
+          g.stroke();
+        }
+        g.strokeRect(-hl, -hw + bob, hl * 2, hw * 2);
+      } else {
+        // log: dark bark, a lighter top, knots and sawn ends
+        g.fillStyle = '#4b3b2d';
+        g.beginPath();
+        g.ellipse(0, bob, hl, hw, 0, 0, TAU);
+        g.fill();
+        g.fillStyle = '#6a5440';
+        g.beginPath();
+        g.ellipse(0, bob - hw * 0.25, hl * 0.95, hw * 0.45, 0, 0, TAU);
+        g.fill();
+        g.strokeStyle = 'rgba(30,22,15,0.6)';
+        g.lineWidth = 0.06;
+        for (let k = 0; k < 5; k++) {
+          const x0 = -hl * 0.8 + ((k * 7.3 + f.seed) % (hl * 1.6));
+          g.beginPath();
+          g.moveTo(x0, bob - hw * 0.5);
+          g.lineTo(x0 + hl * 0.25, bob - hw * 0.4);
+          g.stroke();
+        }
+        g.fillStyle = '#9c8466';
+        for (const sx of [-1, 1]) {
+          g.beginPath();
+          g.ellipse(sx * hl * 0.96, bob, hw * 0.22, hw * 0.85, 0, 0, TAU);
+          g.fill();
+        }
+      }
+      g.restore();
+    }
+  }
+}
