@@ -110,6 +110,9 @@ const RARE_P = 0.1;
 let giant: Creature | null = null;
 let giantFx = 0; // eased 0..1 strength of the darkening
 let giantRipple = 0;
+/** opening scene: a colossal whale rises beneath the boat, moans, and sinks again */
+let intro: Creature | null = null;
+let introOff = false;
 let devRare = false;
 const RARE_MSG: Record<SpeciesId, string> = {
   ray: '— 影が、いくつも連なっている —',
@@ -599,7 +602,9 @@ function update(dt: number) {
 
   // ---- roamers in their home areas
   const area = areaOf(boat.x, boat.y);
+  if (intro && (intro.phase === 'dead' || !creatures.includes(intro))) afterIntro();
   for (const w of WANDER) {
+    if (intro) break;
     if (!w.areas.includes(area)) continue;
     const n = creatures.reduce((k, c) => k + (c.def.id === w.id && c.trigger === '徘徊' ? 1 : 0), 0);
     if (n >= w.max || pending.some((p) => p.id === w.id)) continue;
@@ -661,8 +666,9 @@ function update(dt: number) {
     let dmin = Infinity;
     for (let i = 0; i < giant.pts.length; i += 2) dmin = Math.min(dmin, dist(giant.pts[i].x, giant.pts[i].y));
     gk = giant.vis * clamp(1.2 - dmin / (giant.size * 0.35), 0, 1);
-    boat.x = wrap(boat.x + Math.cos(giant.heading) * 1.8 * gk * dt);
-    boat.y = wrap(boat.y + Math.sin(giant.heading) * 1.8 * gk * dt);
+    const push = giant.decor ? 0.35 : 1.8;
+    boat.x = wrap(boat.x + Math.cos(giant.heading) * push * gk * dt);
+    boat.y = wrap(boat.y + Math.sin(giant.heading) * push * gk * dt);
     giantRipple -= dt;
     if (giantRipple <= 0 && giant.vis > 0.3) {
       giantRipple = rand(0.25, 0.5);
@@ -1558,7 +1564,7 @@ function subjectInView(): Creature | null {
   let best: Creature | null = null;
   let bestScore = 0;
   for (const c of creatures) {
-    if (c.vis < 0.28) continue;
+    if (c.vis < 0.28 || c.decor) continue;
     let inside = 0;
     for (const p of c.pts) {
       const dx = wrapDelta(p.x - boat.x);
@@ -1868,8 +1874,41 @@ function startGame(withSound = true) {
   }, 1400);
   updateDexCount();
   refreshDexBadge();
-  if (!flag(FLAG_TUTORIAL)) window.setTimeout(() => openModal('tutorialModal'), 1500);
-  else window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 1600);
+  setZoom(0.5);
+  zoom = 0.5;
+  if (introOff) afterIntro();
+  else window.setTimeout(startIntro, 1200);
+}
+
+function startIntro() {
+  const def = specById('whale');
+  const size = 170;
+  const hd = boat.heading + (Math.random() < 0.5 ? 1 : -1) * Math.PI * 0.5 + rand(-0.3, 0.3);
+  // the middle of the body lies right under the boat
+  const c = new Creature(def, size, boat.x + Math.cos(hd) * size * 0.45, boat.y + Math.sin(hd) * size * 0.45, hd);
+  c.speed = 1.3;
+  c.turnRate = 0;
+  c.riseT = 7;
+  c.life = 6;
+  c.sinkT = 7;
+  c.trigger = 'intro';
+  c.decor = true;
+  creatures.push(c);
+  intro = c;
+  giant = c;
+  sound.swell();
+  window.setTimeout(() => toast('— 真下に、何かいる —', 3), 2500);
+  window.setTimeout(() => {
+    sound.call('deep');
+    window.setTimeout(() => sound.call('whale'), 1800);
+  }, 6500);
+}
+
+function afterIntro() {
+  intro = null;
+  setZoom(1);
+  if (!flag(FLAG_TUTORIAL)) window.setTimeout(() => openModal('tutorialModal'), 600);
+  else window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 600);
 }
 $('startSound').addEventListener('click', () => startGame(true));
 $('startMute').addEventListener('click', () => startGame(false));
@@ -1918,9 +1957,14 @@ updateDexCount();
 requestAnimationFrame(frame);
 
 // dev helper (npm run dev only): ?spawn=serpent starts immediately with that creature in view
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('intro')) {
+  setFlag(FLAG_TUTORIAL);
+  startGame(true);
+}
 const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).get('spawn') as SpeciesId | null;
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
   const q = new URLSearchParams(location.search);
+  introOff = true;
   if (q.has('rare')) devRare = true;
   if (q.has('drift')) for (let i = 0; i < 3; i++) drift.spawn(boat.x, boat.y, rand(12, 30));
   if (q.has('storm')) {

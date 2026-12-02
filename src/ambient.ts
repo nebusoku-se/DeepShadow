@@ -220,12 +220,6 @@ export class Drift {
       g.rotate(f.a + Math.sin(time * 0.7 + f.seed) * 0.03);
       const hl = f.crate ? f.len / 2 : f.len / 2;
       const hw = f.crate ? f.len / 2 : f.w / 2;
-      // foam collar
-      g.strokeStyle = `rgba(230,246,250,${0.22 + 0.08 * Math.sin(time * 2 + f.seed)})`;
-      g.lineWidth = 0.25;
-      g.beginPath();
-      g.ellipse(0, 0, hl + 0.6, hw + 0.6, 0, 0, TAU);
-      g.stroke();
       // shadow in the water
       g.fillStyle = 'rgba(2,10,20,0.3)';
       g.beginPath();

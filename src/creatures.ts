@@ -337,6 +337,8 @@ export class Creature {
   rare = false;
   /** rare pattern: bioluminescent spots */
   glow = false;
+  /** scenery only (the opening whale): cannot be photographed */
+  decor = false;
   private fish: { r: number; a: number; w: number; l: number; ph: number }[] = [];
   marks: Mark[];
   /** tentacle chains from the last polys() call (for sucker dots) */
