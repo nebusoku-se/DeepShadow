@@ -9,6 +9,7 @@ export class Sound {
   private engineG!: GainNode;
   private engineO!: OscillatorNode;
   private rumbleG!: GainNode;
+  private rainG!: GainNode;
   muted = false;
 
   start() {
@@ -59,6 +60,19 @@ export class Sound {
     this.engineG.gain.value = 0;
     this.engineO.connect(ef).connect(this.engineG).connect(this.master);
     this.engineO.start();
+
+    // rain hiss (storms)
+    this.rainG = ctx.createGain();
+    this.rainG.gain.value = 0;
+    const rn0 = this.noiseSrc(true);
+    const rhp = ctx.createBiquadFilter();
+    rhp.type = 'highpass';
+    rhp.frequency.value = 1200;
+    const rlp = ctx.createBiquadFilter();
+    rlp.type = 'lowpass';
+    rlp.frequency.value = 6500;
+    rn0.connect(rhp).connect(rlp).connect(this.rainG).connect(this.master);
+    rn0.start();
 
     // pressure rumble (presence of something big)
     this.rumbleG = ctx.createGain();
@@ -120,6 +134,11 @@ export class Sound {
     const now = this.ctx.currentTime;
     this.engineG.gain.setTargetAtTime(v * 0.06, now, 0.25);
     this.engineO.frequency.setTargetAtTime(36 + v * 32, now, 0.3);
+  }
+
+  setRain(v: number) {
+    if (!this.ctx) return;
+    this.rainG.gain.setTargetAtTime(Math.min(1, v) * 0.16, this.ctx.currentTime, 0.8);
   }
 
   setRumble(v: number) {

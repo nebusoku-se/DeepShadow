@@ -69,7 +69,7 @@ interface Wake { x: number; y: number; a: number; t: number; s: number }
 const wake: Wake[] = [];
 let wakeAcc = 0;
 
-type PKind = 'bubble' | 'ripple' | 'bait' | 'blood';
+type PKind = 'bubble' | 'ripple' | 'bait' | 'blood' | 'drop';
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; r: number; kind: PKind; grp?: number }
 const parts: Particle[] = [];
 const sonars: { x: number; y: number; t: number }[] = [];
@@ -80,6 +80,18 @@ let baitSeq = 0;
 
 const creatures: Creature[] = [];
 const gulls = new Gulls();
+
+// ---- weather & sea events
+let storm = 0; // eased 0..1
+let stormOn = false;
+let stormNext = rand(120, 240);
+let stormEnd = 0;
+const WHIRLS = [
+  { x: 660, y: 130, off: 0, s: 0, inside: false },
+  { x: 140, y: 590, off: 55, s: 0, inside: false },
+];
+const WHIRL_R = 55;
+const whirlActive = (w: { off: number }) => (time + w.off) % 110 < 60;
 const smallFish = new SmallFish();
 const pending: { id: SpeciesId; at: number; x: number; y: number; trig: string }[] = [];
 const cooldown: Partial<Record<SpeciesId, number>> = {};
@@ -449,6 +461,24 @@ function update(dt: number) {
   boat.x += Math.cos(boat.heading) * boat.speed * dt;
   boat.y += Math.sin(boat.heading) * boat.speed * dt;
 
+  // whirlpools: swept around the eddy and drawn gently toward its eye (never harmful)
+  for (const w of WHIRLS) {
+    w.s += ((whirlActive(w) ? 1 : 0) - w.s) * Math.min(1, dt * 0.4);
+    const dx = wrapDelta(boat.x - w.x);
+    const dy = wrapDelta(boat.y - w.y);
+    const d = Math.hypot(dx, dy);
+    if (d < WHIRL_R && w.s > 0.05 && d > 0.5) {
+      const k = w.s * (1 - d / WHIRL_R);
+      boat.x += ((-dy / d) * 7 - (dx / d) * 2.2) * k * dt;
+      boat.y += ((dx / d) * 7 - (dy / d) * 2.2) * k * dt;
+      boat.heading += 0.25 * k * dt;
+      if (!w.inside && k > 0.15) {
+        w.inside = true;
+        toast('— 渦潮に流されている —', 2.4);
+      }
+    } else if (d > WHIRL_R + 15) w.inside = false;
+  }
+
   // stress-free collision: slide around pillars / buoy
   for (const c of COLLIDERS) {
     const dx = wrapDelta(boat.x - c.x);
@@ -502,6 +532,22 @@ function update(dt: number) {
   }
 
   gulls.update(dt, boat.x, boat.y);
+  // storms come and go on their own
+  if (!stormOn && time > stormNext) {
+    stormOn = true;
+    stormEnd = time + rand(40, 60);
+    toast('— 空が暗くなってきた。雨だ —', 3);
+  } else if (stormOn && time > stormEnd) {
+    stormOn = false;
+    stormNext = time + rand(150, 300);
+    toast('— 雨が上がった —', 2.4);
+  }
+  storm += ((stormOn ? 1 : 0) - storm) * Math.min(1, dt * 0.25);
+  sound.setRain(storm);
+  if (storm > 0.05) {
+    const n = Math.floor(storm * 40 * dt + Math.random());
+    for (let i = 0; i < n; i++) addParticle('drop', boat.x + rand(-90, 90), boat.y + rand(-60, 60), rand(0.4, 0.7), 0.1);
+  }
   smallFish.update(dt, boat.x, boat.y);
 
   // ---- roamers in their home areas
@@ -802,12 +848,12 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
       const x = i * C + hash2(hi + 101, hj) * C + drift;
       const y = j * C + hash2(hi, hj + 57) * C;
       const len = 3 + h * 14;
-      g.globalAlpha = 0.04 + 0.09 * (0.5 + 0.5 * Math.sin(time * 0.7 + h * 40));
+      g.globalAlpha = (0.04 + 0.09 * (0.5 + 0.5 * Math.sin(time * 0.7 + h * 40))) * (1 + storm * 1.6);
       g.beginPath();
       for (let k = 0; k <= 10; k++) {
         const u = k / 10;
         const px = x + (u - 0.5) * len;
-        const py = y + Math.sin(u * TAU * 1.2 + time * 1.5 + h * 9) * 0.35 * Math.sin(u * Math.PI);
+        const py = y + Math.sin(u * TAU * 1.2 + time * (1.5 + storm * 2) + h * 9) * (0.35 + storm * 0.5) * Math.sin(u * Math.PI);
         if (k) g.lineTo(px, py);
         else g.moveTo(px, py);
       }
@@ -838,6 +884,75 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
   g.globalAlpha = 1;
 }
 
+function drawWhirls() {
+  for (const w of WHIRLS) {
+    if (w.s < 0.02) continue;
+    const q = rel(w.x, w.y);
+    if (Math.abs(q.x - boat.x) > 200 / zoom + WHIRL_R || Math.abs(q.y - boat.y) > 200 / zoom + WHIRL_R) continue;
+    const s = w.s;
+    // churned, lighter water around a dark eye
+    const churn = g.createRadialGradient(q.x, q.y, 10, q.x, q.y, WHIRL_R);
+    churn.addColorStop(0, `rgba(150,205,215,${0.16 * s})`);
+    churn.addColorStop(1, 'rgba(150,205,215,0)');
+    g.fillStyle = churn;
+    g.beginPath();
+    g.arc(q.x, q.y, WHIRL_R, 0, TAU);
+    g.fill();
+    const eye = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, 20);
+    eye.addColorStop(0, `rgba(1,8,16,${0.7 * s})`);
+    eye.addColorStop(0.6, `rgba(2,10,20,${0.3 * s})`);
+    eye.addColorStop(1, 'rgba(2,10,20,0)');
+    g.fillStyle = eye;
+    g.beginPath();
+    g.arc(q.x, q.y, 20, 0, TAU);
+    g.fill();
+    g.lineCap = 'round';
+    for (let arm = 0; arm < 6; arm++) {
+      const base = (arm / 6) * TAU - time * 0.9;
+      for (let k = 0; k < 34; k++) {
+        const r0 = 2.5 + k * 1.5;
+        const r1 = r0 + 1.5;
+        const a0 = base + r0 * 0.085;
+        const a1 = base + r1 * 0.085;
+        const fade = (1 - r0 / WHIRL_R) * s;
+        g.strokeStyle = `rgba(228,245,250,${0.55 * fade})`;
+        g.lineWidth = 0.5 + 1.1 * (1 - r0 / WHIRL_R);
+        g.beginPath();
+        g.moveTo(q.x + Math.cos(a0) * r0, q.y + Math.sin(a0) * r0);
+        g.lineTo(q.x + Math.cos(a1) * r1, q.y + Math.sin(a1) * r1);
+        g.stroke();
+      }
+    }
+    g.strokeStyle = `rgba(235,248,252,${0.35 * s})`;
+    g.lineWidth = 0.5;
+    g.beginPath();
+    g.arc(q.x, q.y, 5 + Math.sin(time * 2) * 0.6, 0, TAU);
+    g.stroke();
+  }
+}
+
+/** rain streaks and a darker sky, in screen space */
+function drawStorm() {
+  if (storm < 0.02) return;
+  g.fillStyle = `rgba(8,14,22,${0.3 * storm})`;
+  g.fillRect(0, 0, W, H);
+  const n = Math.floor(220 * storm);
+  g.strokeStyle = `rgba(205,222,235,${0.28 * storm})`;
+  g.lineWidth = 1;
+  g.beginPath();
+  for (let i = 0; i < n; i++) {
+    const hx = hash2(i, 7);
+    const hy = hash2(i, 13);
+    const len = 14 + hash2(i, 29) * 16;
+    const sp = 700 + hash2(i, 3) * 500;
+    const y = (hy * (H + 60) + time * sp) % (H + 60) - 30;
+    const x = ((hx * (W + 80) - time * sp * 0.32) % (W + 80) + W + 80) % (W + 80) - 40;
+    g.moveTo(x, y);
+    g.lineTo(x - len * 0.32, y + len);
+  }
+  g.stroke();
+}
+
 function drawParticles() {
   g.lineCap = 'round';
   for (const p of parts) {
@@ -865,6 +980,12 @@ function drawParticles() {
         g.ellipse(q.x, q.y, r, r * 0.92, 0.3, 0, TAU);
         g.stroke();
       }
+    } else if (p.kind === 'drop') {
+      g.strokeStyle = `rgba(220,240,248,${(1 - u) * 0.5})`;
+      g.lineWidth = 0.08;
+      g.beginPath();
+      g.arc(q.x, q.y, 0.15 + u * 1.1, 0, TAU);
+      g.stroke();
     } else if (p.kind === 'blood') {
       const r = p.r * (1 + u * 3);
       const a = Math.min(1, u * 8) * (1 - u) * 0.55;
@@ -1078,6 +1199,7 @@ function render() {
   for (const c of creatures) drawCreature(c);
   smallFish.draw(g, rel, time);
   drawWaves(cx, cy, hw, hh);
+  drawWhirls();
   drawParticles();
   drawWake();
   drawSurfaceLandmarks();
@@ -1087,6 +1209,7 @@ function render() {
   drawSonar();
   g.restore();
   if (vignette) g.drawImage(vignette, 0, 0, W, H);
+  drawStorm();
 }
 
 // ===========================================================================
@@ -1147,6 +1270,26 @@ function drawChart(c: HTMLCanvasElement, big: boolean) {
   for (let i = 0; i < 4; i++) {
     x.fillText('ABCD'[i], (i + 0.5) * CELL * k, s * (big ? 0.045 : 0.07));
     x.fillText(String(i + 1), s * (big ? 0.03 : 0.05), (i + 0.5) * CELL * k);
+  }
+  // whirlpools (spiral marks)
+  x.strokeStyle = big ? 'rgba(200,235,245,0.75)' : 'rgba(200,235,245,0.45)';
+  x.lineWidth = big ? 1.6 : 1.2;
+  for (const w of WHIRLS) {
+    const r = s * (big ? 0.022 : 0.035);
+    x.beginPath();
+    for (let a = 0; a < TAU * 2.2; a += 0.3) {
+      const rr = (r * a) / (TAU * 2.2);
+      const px = w.x * k + Math.cos(a) * rr;
+      const py = w.y * k + Math.sin(a) * rr;
+      if (a) x.lineTo(px, py);
+      else x.moveTo(px, py);
+    }
+    x.stroke();
+    if (big) {
+      x.fillStyle = 'rgba(200,235,245,0.75)';
+      x.font = `500 ${Math.round(s * 0.02)}px "Noto Sans JP", sans-serif`;
+      x.fillText('渦潮', w.x * k, w.y * k + s * 0.036);
+    }
   }
   // landmarks
   x.strokeStyle = big ? 'rgba(230,248,252,0.9)' : 'rgba(230,248,252,0.55)';
@@ -1672,6 +1815,10 @@ const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).g
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
   const q = new URLSearchParams(location.search);
   if (q.has('rare')) devRare = true;
+  if (q.has('storm')) {
+    stormNext = 0;
+    storm = 1;
+  }
   if (q.get('pos')) {
     const [px, py] = q.get('pos')!.split(',').map(Number);
     boat.x = px;
