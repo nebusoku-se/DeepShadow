@@ -105,6 +105,10 @@ const WANDER: { id: SpeciesId; areas: string[]; every: [number, number]; max: nu
 ];
 const wanderT: Partial<Record<SpeciesId, number>> = {};
 const RARE_P = 0.1;
+/** the colossal whale currently passing, if any */
+let giant: Creature | null = null;
+let giantFx = 0; // eased 0..1 strength of the darkening
+let giantRipple = 0;
 let devRare = false;
 const RARE_MSG: Record<SpeciesId, string> = {
   ray: '— 影が、いくつも連なっている —',
@@ -179,7 +183,7 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   const def = specById(id);
   const rare = devRare || Math.random() < RARE_P;
   let size = rollSize(def);
-  if (rare && id === 'whale') size = Math.round(def.max * rand(1.5, 2) * 10) / 10;
+  if (rare && id === 'whale') size = Math.round(def.max * rand(2.2, 3.2) * 10) / 10;
   if (rare && id === 'school') size = Math.round(size * 1.8 * 10) / 10;
   const p = rel(px, py);
   const side = Math.random() < 0.5 ? 1 : -1;
@@ -223,6 +227,19 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
     }
     case 'whale': {
       hd = boat.heading + (side * Math.PI) / 2 + rand(-0.3, 0.3);
+      if (rare) {
+        // the giant rises right beneath the boat and takes half a minute to pass
+        hd = boat.heading + (side * Math.PI) / 2 + rand(-0.2, 0.2);
+        // the boat starts above the front third of the body; the middle passes under it ~15s later
+        hx = boat.x + Math.cos(hd) * size * 0.15;
+        hy = boat.y + Math.sin(hd) * size * 0.15;
+        c = new Creature(def, size, hx, hy, hd);
+        c.speed = 3;
+        c.riseT = 8;
+        c.life = 30;
+        c.sinkT = 8;
+        break;
+      }
       const f = fwd(32);
       hx = f.x - Math.cos(hd) * size * 0.25;
       hy = f.y - Math.sin(hd) * size * 0.25;
@@ -349,6 +366,12 @@ function applyRare(c: Creature, at: Vec) {
     case 'serpent':
     case 'octopus':
       c.glow = true;
+      break;
+    case 'whale':
+      giant = c;
+      sound.call('deep');
+      window.setTimeout(() => sound.call('whale'), 3200);
+      window.setTimeout(() => giant === c && toast('— 終わりが、見えない —', 3), 9000);
       break;
   }
   c.rare = true;
@@ -629,6 +652,25 @@ function update(dt: number) {
       toast(`${l.area} ─ ${l.name}`);
     } else if (!inside && d > 90) lmInside.delete(l.key);
   }
+  // ---- the colossal whale: darkness closes in, the water heaves, the boat is pushed aside
+  if (giant && (giant.phase === 'dead' || !creatures.includes(giant))) giant = null;
+  let gk = 0;
+  if (giant) {
+    let dmin = Infinity;
+    for (let i = 0; i < giant.pts.length; i += 2) dmin = Math.min(dmin, dist(giant.pts[i].x, giant.pts[i].y));
+    gk = giant.vis * clamp(1.2 - dmin / (giant.size * 0.35), 0, 1);
+    boat.x = wrap(boat.x + Math.cos(giant.heading) * 1.8 * gk * dt);
+    boat.y = wrap(boat.y + Math.sin(giant.heading) * 1.8 * gk * dt);
+    giantRipple -= dt;
+    if (giantRipple <= 0 && giant.vis > 0.3) {
+      giantRipple = rand(0.25, 0.5);
+      const q = giant.pts[Math.floor(Math.random() * giant.pts.length)];
+      addParticle('ripple', q.x + rand(-6, 6), q.y + rand(-6, 6), rand(4, 6), rand(3, 8));
+      if (Math.random() < 0.5) bubbleBurst(q.x, q.y, 5, giant.size * 0.08);
+    }
+    rumble = Math.max(rumble, gk * 0.9);
+  }
+  giantFx += (gk - giantFx) * Math.min(1, dt * 0.8);
   sound.setRumble(rumble);
   sound.setEngine(Math.abs(boat.speed) / MAX_SPEED);
 
@@ -1232,6 +1274,15 @@ function render() {
   g.restore();
   if (vignette) g.drawImage(vignette, 0, 0, W, H);
   drawStorm();
+  if (giantFx > 0.01) {
+    const r = Math.hypot(W, H) / 2;
+    const dk = g.createRadialGradient(W / 2, H / 2, r * 0.18, W / 2, H / 2, r);
+    dk.addColorStop(0, 'rgba(1,6,12,0)');
+    dk.addColorStop(0.55, `rgba(1,6,12,${0.3 * giantFx})`);
+    dk.addColorStop(1, `rgba(1,5,10,${0.7 * giantFx})`);
+    g.fillStyle = dk;
+    g.fillRect(0, 0, W, H);
+  }
 }
 
 // ===========================================================================
