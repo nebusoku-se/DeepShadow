@@ -1478,7 +1478,11 @@ $('startMute').addEventListener('click', () => startGame(false));
 // ---- title screen: side-view cross-section of the sea
 const titleScene = new TitleScene($<HTMLCanvasElement>('titleCv'));
 titleScene.start();
-if (import.meta.env.DEV && new URLSearchParams(location.search).has('titleskip')) titleScene.skip(9);
+if (import.meta.env.DEV) {
+  const tq = new URLSearchParams(location.search);
+  if (tq.get('titlesp')) titleScene.force(tq.get('titlesp') as SpeciesId);
+  if (tq.has('titleskip')) titleScene.skip(Number(tq.get('titleskip')) || 9);
+}
 
 // ===========================================================================
 // loop

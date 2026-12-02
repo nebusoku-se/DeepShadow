@@ -571,7 +571,7 @@ button:focus-visible {
 .title-screen {
   background: #0b1a28;
   overflow: hidden;
-  font-family: 'Shippori Mincho', 'Noto Serif JP', serif;
+  font-family: 'Noto Sans JP', system-ui, sans-serif;
   transition: opacity 1.2s ease;
 }
 #titleCv {
@@ -590,12 +590,12 @@ button:focus-visible {
 }
 .film-title {
   margin: 0;
-  font-family: 'Cormorant Garamond', 'Times New Roman', serif;
-  font-weight: 400;
-  font-size: clamp(36px, 7vw, 104px);
-  line-height: 1.1;
-  letter-spacing: 0.3em;
-  margin-right: -0.3em; /* optical centring of the tracked text */
+  font-family: 'Jost', 'Helvetica Neue', Arial, sans-serif;
+  font-weight: 300;
+  font-size: clamp(34px, 6.4vw, 96px);
+  line-height: 1.12;
+  letter-spacing: 0.34em;
+  margin-right: -0.34em; /* optical centring of the tracked text */
   animation: title-in 3.6s cubic-bezier(0.2, 0.6, 0.2, 1) 0.4s both;
 }
 .film-title span {
@@ -626,8 +626,8 @@ button:focus-visible {
 }
 .tagline {
   margin: clamp(20px, 4.5vh, 44px) 0 0;
-  font-size: clamp(14px, 1.8vw, 20px);
-  font-weight: 400;
+  font-size: clamp(14px, 1.7vw, 19px);
+  font-weight: 300;
   letter-spacing: 0.36em;
   margin-right: -0.36em;
   color: rgba(232, 240, 242, 0.9);
@@ -647,10 +647,14 @@ button:focus-visible {
 }
 .choice {
   font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
   font-size: clamp(14px, 1.5vw, 17px);
-  letter-spacing: 0.28em;
-  margin-right: -0.28em;
-  color: rgba(218, 230, 234, 0.78);
+  font-weight: 300;
+  letter-spacing: 0.24em;
+  margin-right: -0.24em;
+  color: rgba(218, 230, 234, 0.82);
   padding: 10px 4px 8px;
   border-bottom: 1px solid transparent;
   transition: color 0.4s, border-color 0.4s;
@@ -692,8 +696,8 @@ body.playing #hud {
 /* ---------- portrait layout (phones held upright) ---------- */
 @media (orientation: portrait) {
   .film-title {
-    font-size: clamp(38px, 13.5vw, 100px);
-    line-height: 1.12;
+    font-size: clamp(34px, 12.5vw, 92px);
+    line-height: 1.18;
   }
   .film-title span {
     display: block;
@@ -923,4 +927,22 @@ body.playing #hud {
 }
 .crown.silver {
   color: #c9d5dc;
+}
+.choice {
+  white-space: nowrap;
+}
+@media (orientation: portrait) {
+  .sound-choice {
+    gap: clamp(12px, 4vw, 28px);
+  }
+  .choice {
+    font-size: clamp(13px, 3.9vw, 16px);
+    letter-spacing: 0.14em;
+    margin-right: -0.14em;
+  }
+}
+.choice svg {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
 }

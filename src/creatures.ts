@@ -85,7 +85,7 @@ const pl = (u: number, k: number[][]) => {
 };
 
 /** direction of the spine at joint i, pointing toward the head */
-function angAt(p: Vec[], i: number) {
+export function angAt(p: Vec[], i: number) {
   const a = p[Math.max(0, i - 1)];
   const b = p[Math.min(p.length - 1, i + 1)];
   return Math.atan2(a.y - b.y, a.x - b.x);
@@ -117,8 +117,35 @@ function body(p: Vec[], w: (u: number) => number, inf: number): Poly {
   return [tip, ...Ls, tail, ...Rs.reverse()];
 }
 
+/**
+ * Side-view body: separate upper (top) and lower (bot) half-heights along the spine.
+ * down = +1 when the spine's normal points down the screen (heading right), -1 otherwise.
+ */
+export function sideBody(p: Vec[], top: (u: number) => number, bot: (u: number) => number, inf: number, down: number): Poly {
+  const n = p.length;
+  const up: Vec[] = [];
+  const lo: Vec[] = [];
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1);
+    const a = angAt(p, i);
+    const nx = -Math.sin(a) * down;
+    const ny = Math.cos(a) * down;
+    const t = inf < 0 ? Math.max(top(u) * 0.35, top(u) + inf) : top(u) + inf;
+    const b = inf < 0 ? Math.max(bot(u) * 0.35, bot(u) + inf) : bot(u) + inf;
+    up.push({ x: p[i].x - nx * t, y: p[i].y - ny * t });
+    lo.push({ x: p[i].x + nx * b, y: p[i].y + ny * b });
+  }
+  const a0 = angAt(p, 0);
+  const a1 = angAt(p, n - 1);
+  const e0 = (top(0) + bot(0)) * 0.45 + inf;
+  const tip = { x: p[0].x + Math.cos(a0) * e0, y: p[0].y + Math.sin(a0) * e0 };
+  const e1 = (top(1) + bot(1)) * 0.45 + inf;
+  const tail = { x: p[n - 1].x - Math.cos(a1) * e1, y: p[n - 1].y - Math.sin(a1) * e1 };
+  return [tip, ...up, tail, ...lo.reverse()];
+}
+
 /** local polygon ([forward, side] * s) attached at o, rotated by ang */
-function shape(o: Vec, ang: number, loc: number[][], s: number, inf: number, mirror = false): Poly {
+export function shape(o: Vec, ang: number, loc: number[][], s: number, inf: number, mirror = false): Poly {
   const c = Math.cos(ang);
   const sn = Math.sin(ang);
   const pts = loc.map(([f, sd]) => {
@@ -552,23 +579,24 @@ export interface ShadowStyle {
 }
 
 const LAYERS = 6;
-export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: ShadowStyle) {
+export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: ShadowStyle, polysFn?: (inf: number) => Poly[]) {
+  const shapeOf = polysFn ?? ((inf: number) => c.polys(inf));
   if (s.alpha <= 0.005) return;
   // each layer adds a little opacity; inner layers overlap more -> smooth falloff to the edge
   const a = 1 - Math.pow(1 - s.alpha, 1 / LAYERS);
   g.fillStyle = `rgba(${s.rgb},${a})`;
   for (let k = LAYERS - 1; k >= 0; k--) {
-    tracePolys(g, c.polys((s.soft * k) / (LAYERS - 1)));
+    tracePolys(g, shapeOf((s.soft * k) / (LAYERS - 1)));
     g.fill();
   }
   // darker core along the backbone gives the body volume
   if (s.core > 0) {
-    tracePolys(g, c.polys(-c.size * 0.02));
+    tracePolys(g, shapeOf(-c.size * 0.02));
     g.fillStyle = `rgba(${s.rgb},${s.alpha * s.core})`;
     g.fill();
   }
   const mrgb = s.markRgb ?? '170,205,222';
-  if (s.marks > 0.004) {
+  if (s.marks > 0.004 && !polysFn) {
     if (c.traceMarks(g, 'dot')) {
       g.fillStyle = `rgba(${mrgb},${s.marks})`;
       g.fill();
@@ -582,7 +610,7 @@ export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: Shad
     }
   }
   if (s.rim > 0.004) {
-    tracePolys(g, c.polys(0));
+    tracePolys(g, shapeOf(0));
     g.strokeStyle = `rgba(${mrgb},${s.rim})`;
     g.lineWidth = s.lw * 1.2;
     g.stroke();

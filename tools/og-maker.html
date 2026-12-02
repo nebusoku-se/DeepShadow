@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <link
-      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=JetBrains+Mono:wght@700&family=Shippori+Mincho:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&family=Jost:wght@300&family=Noto+Sans+JP:wght@300;400&display=swap"
       rel="stylesheet"
     />
     <style>
@@ -22,10 +22,10 @@
       const g = document.getElementById('c').getContext('2d');
       const MONO = '"JetBrains Mono", monospace';
       const JP = '"Noto Sans JP", sans-serif';
-      const SERIF = '"Cormorant Garamond", serif';
-      const MINCHO = '"Shippori Mincho", serif';
+      const SERIF = '"Jost", sans-serif';
+      const MINCHO = '"Noto Sans JP", sans-serif';
       const txt = 'DEEP SHADOW この海には「何か」がいる 巨大海洋生物探索ゲーム REC';
-      await Promise.all([`300 80px ${SERIF}`, `400 24px ${MINCHO}`, `500 18px ${MINCHO}`, `700 24px ${MONO}`].map((f) => document.fonts.load(f, txt)));
+      await Promise.all([`300 80px ${SERIF}`, `300 22px ${MINCHO}`, `500 18px ${MINCHO}`, `700 24px ${MONO}`].map((f) => document.fonts.load(f, txt)));
 
       const rnd = seeded(7);
       // ---- sea
@@ -170,11 +170,11 @@
       g.shadowBlur = 0;
       g.letterSpacing = '9px';
       g.fillStyle = 'rgba(214,228,233,0.85)';
-      g.font = `400 22px ${MINCHO}`;
+      g.font = `300 22px ${MINCHO}`;
       g.fillText('この海には「何か」がいる', 82, 452);
       g.letterSpacing = '5px';
       g.fillStyle = 'rgba(226,184,102,0.85)';
-      g.font = `500 15px ${MINCHO}`;
+      g.font = `400 15px ${MINCHO}`;
       g.fillText('巨大海洋生物探索ゲーム', 82, 536);
       g.fillStyle = 'rgba(226,184,102,0.6)';
       g.fillRect(82, 504, 36, 1);
