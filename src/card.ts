@@ -23,7 +23,6 @@ const MONO = '"JetBrains Mono", "Noto Sans JP", monospace';
 const JP = '"Noto Sans JP", sans-serif';
 const CW = 1080;
 const CH = 1440;
-const VERMILION = '#d9472b';
 const GOLD = '#e2b866';
 const SILVER = '#c9d5dc';
 
@@ -67,29 +66,6 @@ function bbox(polys: Poly[]) {
       y1 = Math.max(y1, v.y);
     }
   return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
-}
-
-/** small, slightly rotated vermilion stamp, anchored at its right edge */
-function stamp(g: CanvasRenderingContext2D, right: number, y: number, label: string, color: string) {
-  g.save();
-  g.font = `700 22px ${JP}`;
-  const tw = g.measureText(label).width;
-  g.translate(right - tw - 12, y);
-  g.rotate(-0.06);
-  g.globalAlpha = 0.85;
-  g.strokeStyle = color;
-  g.lineWidth = 2;
-  g.strokeRect(-10, -24, tw + 20, 34);
-  g.fillStyle = color;
-  g.textAlign = 'left';
-  g.textBaseline = 'alphabetic';
-  g.fillText(label, 0, 1);
-  g.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 26; i++) {
-    g.globalAlpha = Math.random() * 0.5;
-    g.fillRect(-10 + Math.random() * (tw + 20), -24 + Math.random() * 34, 2 + Math.random() * 3, 1 + Math.random() * 2);
-  }
-  g.restore();
 }
 
 function crownIcon(g: CanvasRenderingContext2D, x: number, y: number, s: number, color: string) {
@@ -311,8 +287,6 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
     g.fillText(CROWN_LABEL[info.crown], cx + 44, ry - 14);
   }
   // personal-record stamp: small, top-right of the row
-  const recLabel = info.isMax ? '[ 最大記録更新 ]' : info.isMin ? '[ 最小記録更新 ]' : info.isNew ? '[ 初記録 ]' : '';
-  if (recLabel) stamp(g, CW - 84, ry - 66, recLabel, info.isNew && !info.isMax && !info.isMin ? '#c99a4a' : VERMILION);
   ry += 26;
   rowLine(ry);
 

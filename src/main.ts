@@ -22,6 +22,10 @@ const g = cv.getContext('2d', { alpha: false })!;
 let W = 0, H = 0, DPR = 1, PPM = 4, BASE_PPM = 4;
 let zoom = 1;
 let zoomTarget = 1;
+/** canvas resolution cap; lowered automatically on devices that can't keep up */
+let dprCap = 2;
+let slowAcc = 0;
+let costEma = 0;
 let vignette: HTMLCanvasElement | null = null;
 
 const seaTex = makeSeaTexture();
@@ -29,7 +33,7 @@ const chart = makeChart(480);
 
 
 function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  DPR = Math.min(window.devicePixelRatio || 1, dprCap);
   W = window.innerWidth;
   H = window.innerHeight;
   cv.width = Math.round(W * DPR);
@@ -620,6 +624,7 @@ function update(dt: number) {
 
   // ---- creatures
   let rumble = 0;
+  const crowd = Math.min(1, 6 / Math.max(1, creatures.length));
   for (let i = creatures.length - 1; i >= 0; i--) {
     const c = creatures[i];
     c.update(dt);
@@ -633,8 +638,8 @@ function update(dt: number) {
     const v = c.vis;
     const prox = clamp(1 - Math.min(dh, dtl) / 160, 0, 1);
     rumble = Math.max(rumble, prox * v * (c.size / 60 + 0.3));
-    // presence: faint bubbles + unnatural ripples above the body
-    if (v > 0.1 && prox > 0) {
+    // presence: faint bubbles + unnatural ripples above the body (thinned out when crowded)
+    if (v > 0.1 && prox > 0 && Math.random() < crowd) {
       if (Math.random() < dt * 2.2 * v) {
         const q = c.pts[Math.floor(Math.random() * c.pts.length)];
         bubbleBurst(q.x, q.y, 1, c.size * 0.08);
@@ -848,18 +853,28 @@ function drawCreature(c: Creature) {
   const h = c.head;
   const sx = wrapDelta(h.x - boat.x) - (h.x - boat.x);
   const sy = wrapDelta(h.y - boat.y) - (h.y - boat.y);
-  // deeper water -> fainter, softer shadow
+  // off-screen: skip entirely
+  const reach = c.size * (c.def.id === 'octopus' ? 0.6 : 1.05);
+  const hx = h.x + sx - boat.x;
+  const hy = h.y + sy - boat.y;
+  const hw = W / 2 / PPM;
+  const hh = H / 2 / PPM;
+  if (Math.abs(hx) > hw + reach || Math.abs(hy) > hh + reach) return;
+  // deeper water -> fainter shadow
   const d = depthAt(h.x, h.y);
   const df = clamp(1.15 - Math.log10(Math.max(d, 20) / 20) * 0.28, 0.62, 1);
   const lw = 1 / PPM;
+  // level of detail: tiny on screen -> no markings / volume
+  const px = c.size * PPM;
+  const detail = px > 90;
   g.save();
   g.translate(sx, sy);
   drawSilhouette(g, c, {
     rgb: '5,17,32',
     alpha: v * 0.78 * df,
     soft: 0,
-    core: 0.35,
-    marks: 0.09 * v * df,
+    core: px > 50 ? 0.35 : 0,
+    marks: detail ? 0.09 * v * df : 0,
     rim: 0,
     lw,
   });
@@ -884,7 +899,8 @@ function drawCreature(c: Creature) {
     g.restore();
   }
   // under the searchlight the body, fins and markings come out sharply
-  if (light && v > 0.15) {
+  const bow = fwd(5);
+  if (light && v > 0.15 && Math.hypot(hx + boat.x - bow.x, hy + boat.y - bow.y) < LIGHT_RANGE + reach) {
     g.save();
     coneClip();
     g.translate(sx, sy);
@@ -1962,6 +1978,19 @@ if (import.meta.env.DEV) {
 // ===========================================================================
 let last = performance.now();
 let reportedError = false;
+/** if a frame keeps costing too much, step the canvas resolution down (2x -> 1.5x -> 1x) */
+function adaptQuality(cost: number, dt: number) {
+  costEma += (cost - costEma) * 0.05;
+  if (costEma > 14 && dprCap > 1 && (window.devicePixelRatio || 1) > 1) {
+    slowAcc += dt;
+    if (slowAcc > 2.5) {
+      slowAcc = 0;
+      costEma = 0;
+      dprCap = Math.max(1, dprCap - 0.5);
+      resize();
+    }
+  } else slowAcc = Math.max(0, slowAcc - dt);
+}
 function frame(now: number) {
   // schedule first so one bad frame can never stop the game
   requestAnimationFrame(frame);
@@ -1970,12 +1999,14 @@ function frame(now: number) {
   if (modal) return;
   try {
     if (started) {
+      const t0 = performance.now();
       update(dt);
       zoom += (zoomTarget - zoom) * Math.min(1, dt * 5);
       PPM = BASE_PPM * zoom;
       render();
       updateHud(dt);
       updateCooldowns();
+      adaptQuality(performance.now() - t0, dt);
     } else time += dt;
   } catch (err) {
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -2005,6 +2036,13 @@ if (dbg && SPECIES.some((s) => s.id === dbg)) {
   const q = new URLSearchParams(location.search);
   introOff = true;
   if (q.has('rare')) devRare = true;
+  if (q.has('bench'))
+    window.setTimeout(() => {
+      const t0 = performance.now();
+      for (let k = 0; k < 60; k++) render();
+      const ms = (performance.now() - t0) / 60;
+      toast(`BENCH ${ms.toFixed(2)} ms/frame (${creatures.length} creatures)`, 30);
+    }, 1200);
   if (q.has('drift')) for (let i = 0; i < 3; i++) drift.spawn(boat.x, boat.y, rand(12, 30));
   if (q.has('storm')) {
     stormNext = 0;

@@ -704,10 +704,28 @@ export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: Shad
     // fins disappear), then composite the layer at the wanted opacity.
     const L = scratch(g.canvas.width, g.canvas.height);
     const o = L.getContext('2d')!;
-    o.setTransform(1, 0, 0, 1, 0, 0);
-    o.clearRect(0, 0, L.width, L.height);
-    o.setTransform(g.getTransform());
+    const m = g.getTransform();
     const polys = shapeOf(0);
+    // device-pixel bounding box of the silhouette: only that area is cleared and composited
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of polys)
+      for (const v of p) {
+        const dx = m.a * v.x + m.c * v.y + m.e;
+        const dy = m.b * v.x + m.d * v.y + m.f;
+        if (dx < x0) x0 = dx;
+        if (dx > x1) x1 = dx;
+        if (dy < y0) y0 = dy;
+        if (dy > y1) y1 = dy;
+      }
+    const pad = 6;
+    const bx = Math.max(0, Math.floor(x0 - pad));
+    const by = Math.max(0, Math.floor(y0 - pad));
+    const bw = Math.min(L.width, Math.ceil(x1 + pad)) - bx;
+    const bh = Math.min(L.height, Math.ceil(y1 + pad)) - by;
+    if (bw <= 0 || bh <= 0) return;
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.clearRect(bx, by, bw, bh);
+    o.setTransform(m);
     tracePolys(o, polys);
     o.lineJoin = 'round';
     o.strokeStyle = `rgba(${mrgb},${Math.min(1, s.rim / s.alpha)})`;
@@ -720,7 +738,7 @@ export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: Shad
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = s.alpha;
-    g.drawImage(L, 0, 0);
+    g.drawImage(L, bx, by, bw, bh, bx, by, bw, bh);
     g.restore();
     return;
   }
