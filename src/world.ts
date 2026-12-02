@@ -19,6 +19,34 @@ const cr = (p0: number, p1: number, p2: number, p3: number, t: number) => {
   return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 };
 
+/**
+ * Drop-offs: steep cliffs where the shallows fall straight into deep water.
+ * Each is a segment a->b; k > 0 makes the right-hand side (screen coords) deep.
+ */
+const CLIFFS = [
+  { ax: 470, ay: 150, bx: 525, by: 545, k: 0.62 }, // B2 | C2 : the shallows end, the open sea drops away to the east
+  { ax: 25, ay: 690, bx: 240, by: 728, k: -0.62 }, // A3 | A4 : a wall down into the wreck's trench (south side deep)
+];
+const sstep = (a: number, b: number, x: number) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+function cliffTerm(x: number, y: number) {
+  let s = 0;
+  for (const c of CLIFFS) {
+    const dx = c.bx - c.ax;
+    const dy = c.by - c.ay;
+    const len2 = dx * dx + dy * dy;
+    const t = ((x - c.ax) * dx + (y - c.ay) * dy) / len2;
+    if (t < -0.15 || t > 1.15) continue;
+    // wavy, natural-looking cliff edge
+    const d = ((x - c.ax) * dy - (y - c.ay) * dx) / Math.sqrt(len2) + 14 * Math.sin(t * 11) + 6 * Math.sin(t * 29 + 1);
+    const along = sstep(-0.15, 0.1, t) * (1 - sstep(0.9, 1.15, t));
+    s += c.k * along * Math.exp(-((d / 80) ** 2)) * Math.tanh(d / 5);
+  }
+  return s;
+}
+
 export function depthAt(x: number, y: number): number {
   x = wrap(x);
   y = wrap(y);
@@ -38,6 +66,7 @@ export function depthAt(x: number, y: number): number {
     0.16 * Math.sin(3 * x * T + 1.6 * Math.sin(2 * y * T)) +
     0.12 * Math.sin(5 * y * T + 1.2 * Math.sin(4 * x * T + 1)) +
     0.06 * Math.sin(9 * x * T + 7 * y * T);
+  l += cliffTerm(x, y);
   return clamp(Math.exp(l), 12, 1400);
 }
 

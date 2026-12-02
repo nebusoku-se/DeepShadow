@@ -10,6 +10,7 @@ import { getSave, record, resetSave, foundCount } from './store';
 import { buildCard } from './card';
 import { drawBoat } from './boat';
 import { TitleScene } from './title';
+import { Gulls, SmallFish } from './ambient';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -78,6 +79,8 @@ const baitGroups: number[] = [];
 let baitSeq = 0;
 
 const creatures: Creature[] = [];
+const gulls = new Gulls();
+const smallFish = new SmallFish();
 const pending: { id: SpeciesId; at: number; x: number; y: number; trig: string }[] = [];
 const cooldown: Partial<Record<SpeciesId, number>> = {};
 // creatures that roam their home areas without any item (keeps early play busy)
@@ -497,6 +500,9 @@ function update(dt: number) {
       spawn(p.id, p.x, p.y, p.trig);
     }
   }
+
+  gulls.update(dt, boat.x, boat.y);
+  smallFish.update(dt, boat.x, boat.y);
 
   // ---- roamers in their home areas
   const area = areaOf(boat.x, boat.y);
@@ -1070,12 +1076,14 @@ function render() {
   drawSea(cx, cy, hw, hh);
   drawUnderwater();
   for (const c of creatures) drawCreature(c);
+  smallFish.draw(g, rel, time);
   drawWaves(cx, cy, hw, hh);
   drawParticles();
   drawWake();
   drawSurfaceLandmarks();
   if (light) drawLight();
   if (started) drawBoat(g, cx, cy, boat.heading, { shadow: true });
+  gulls.draw(g, rel, time);
   drawSonar();
   g.restore();
   if (vignette) g.drawImage(vignette, 0, 0, W, H);
@@ -1664,6 +1672,11 @@ const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).g
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
   const q = new URLSearchParams(location.search);
   if (q.has('rare')) devRare = true;
+  if (q.get('pos')) {
+    const [px, py] = q.get('pos')!.split(',').map(Number);
+    boat.x = px;
+    boat.y = py;
+  }
   if (q.has('notut')) {
     setFlag(FLAG_TUTORIAL);
     setFlag(FLAG_DEX);
