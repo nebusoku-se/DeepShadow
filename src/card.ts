@@ -253,11 +253,11 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   g.fillStyle = '#f3eee0';
   g.font = `900 44px ${JP}`;
   g.fillText(sp.name, VX, ry + 8);
-  const nmW = g.measureText(sp.name).width;
+  const nmW = g.measureText(sp.name).width; void nmW;
   g.font = `700 24px ${JP}`;
   g.fillStyle = '#f2c94c';
-  g.fillText(sp.rare ? '【未確認 / ' : '【未確認】', VX + nmW + 24, ry + 4);
-  if (sp.rare) {
+  /*rare-tag*/
+  if (false) {
     const w1 = g.measureText('【未確認 / ').width;
     g.fillStyle = '#ff5a43';
     g.font = `700 24px ${MONO}`;

@@ -4,11 +4,12 @@ import {
   type Vec,
 } from './util';
 import { depthAt, zoneOf, makeSeaTexture, makeChart, TEXN, LM, LANDMARKS, PILLAR_PTS, COLLIDERS, BUOY_R, WRECK_ANGLE, type Landmark } from './world';
-import { SPECIES, Creature, specById, tracePolys, type SpeciesId } from './creatures';
+import { SPECIES, Creature, specById, drawSilhouette, rollSize, type SpeciesId } from './creatures';
 import { Sound } from './audio';
 import { getSave, record, resetSave, foundCount } from './store';
 import { buildCard } from './card';
 import { drawBoat } from './boat';
+import { TitleScene } from './title';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -132,7 +133,7 @@ function trigger(id: SpeciesId, x: number, y: number, trig: string, msg = '— �
 
 function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   const def = specById(id);
-  const size = Math.round((def.min + (def.max - def.min) * Math.pow(Math.random(), 1.4)) * 10) / 10;
+  const size = rollSize(def);
   const p = rel(px, py);
   const side = Math.random() < 0.5 ? 1 : -1;
   let hx = p.x, hy = p.y, hd = rand(0, TAU);
@@ -578,27 +579,56 @@ function drawUnderwater() {
   g.fill();
 }
 
+const LIGHT_RANGE = 64;
+const LIGHT_HALF = 0.42;
+function coneClip() {
+  const bow = fwd(5);
+  g.beginPath();
+  g.moveTo(bow.x, bow.y);
+  g.arc(bow.x, bow.y, LIGHT_RANGE, boat.heading - LIGHT_HALF, boat.heading + LIGHT_HALF);
+  g.closePath();
+  g.clip();
+}
+
 function drawCreature(c: Creature) {
   const v = c.vis;
   if (v < 0.01) return;
   const h = c.head;
   const sx = wrapDelta(h.x - boat.x) - (h.x - boat.x);
   const sy = wrapDelta(h.y - boat.y) - (h.y - boat.y);
+  // deeper water -> fainter, softer shadow
+  const d = depthAt(h.x, h.y);
+  const df = clamp(1.15 - Math.log10(Math.max(d, 20) / 20) * 0.28, 0.62, 1);
+  const lw = 1 / PPM;
   g.save();
   g.translate(sx, sy);
-  // layered translucent silhouettes instead of ctx.filter blur (cheap on mobile)
-  const soft = 0.8 + (1 - v) * 4 + c.size * 0.012;
-  const layers: [number, number][] = [
-    [soft * 1.7, 0.16],
-    [soft * 0.8, 0.24],
-    [0, 0.5],
-  ];
-  for (const [inf, a] of layers) {
-    tracePolys(g, c.polys(inf));
-    g.fillStyle = `rgba(2,9,20,${a * v})`;
-    g.fill();
-  }
+  drawSilhouette(g, c, {
+    rgb: '5,17,32',
+    alpha: v * 0.78 * df,
+    soft: 1 + (1 - v) * 5 + c.size * 0.02 + (1 - df) * 4,
+    core: 0.35,
+    marks: 0.09 * v * df,
+    rim: 0.05 * v * df,
+    lw,
+  });
   g.restore();
+  // under the searchlight the body, fins and markings come out sharply
+  if (light && v > 0.15) {
+    g.save();
+    coneClip();
+    g.translate(sx, sy);
+    drawSilhouette(g, c, {
+      rgb: '9,24,40',
+      alpha: v * 0.55,
+      soft: 0.5,
+      core: 0.3,
+      marks: 0.32 * v,
+      markRgb: '205,222,226',
+      rim: 0.28 * v,
+      lw,
+    });
+    g.restore();
+  }
 }
 
 function drawWaves(cx: number, cy: number, hw: number, hh: number) {
@@ -815,7 +845,32 @@ function drawLight() {
   const h = boat.heading;
   g.save();
   g.globalCompositeOperation = 'lighter';
-  for (const [range, half, a0] of [[64, 0.42, 0.3], [48, 0.24, 0.22]] as const) {
+  // fine particles drifting in the water catch the beam
+  g.save();
+  coneClip();
+  const C = 2.5;
+  const N = WORLD / C;
+  const x0 = Math.floor((bow.x - LIGHT_RANGE) / C);
+  const x1 = Math.ceil((bow.x + LIGHT_RANGE) / C);
+  const y0 = Math.floor((bow.y - LIGHT_RANGE) / C);
+  const y1 = Math.ceil((bow.y + LIGHT_RANGE) / C);
+  for (let i = x0; i <= x1; i++) {
+    for (let j = y0; j <= y1; j++) {
+      const hi = ((i % N) + N) % N;
+      const hj = ((j % N) + N) % N;
+      const hv = hash2(hi + 31, hj + 17);
+      if (hv > 0.16) continue;
+      const px = i * C + hash2(hi, hj + 5) * C + Math.sin(time * 0.4 + hv * 50) * 0.6;
+      const py = j * C + hash2(hi + 9, hj) * C + Math.cos(time * 0.33 + hv * 70) * 0.6;
+      const dd = Math.hypot(px - bow.x, py - bow.y);
+      const tw = 0.5 + 0.5 * Math.sin(time * 2 + hv * 90);
+      g.fillStyle = `rgba(255,232,190,${(1 - dd / LIGHT_RANGE) * (0.25 + 0.45 * tw)})`;
+      const s = 0.08 + hv * 0.9;
+      g.fillRect(px - s / 2, py - s / 2, s, s);
+    }
+  }
+  g.restore();
+  for (const [range, half, a0] of [[LIGHT_RANGE, LIGHT_HALF, 0.3], [48, 0.24, 0.22]] as const) {
     const rg = g.createRadialGradient(bow.x, bow.y, 0, bow.x, bow.y, range);
     rg.addColorStop(0, `rgba(255,214,140,${a0})`);
     rg.addColorStop(0.45, `rgba(240,190,110,${a0 * 0.45})`);
@@ -1027,7 +1082,7 @@ function renderDex() {
     if (e) {
       el.innerHTML =
         `<div class="thumb">${e.shot ? `<img src="${e.shot}" alt="">` : ''}<span class="no">${no}</span></div>` +
-        `<div class="name">${sp.name}${sp.rare ? '<em>RARE</em>' : ''}</div>` +
+        `<div class="name">${sp.name}</div>` +
         `<div class="meta">最大推定体長 <b>${e.max.toFixed(1)}m</b>${e.maxUpdated ? '<span class="stamp">[ 最大 ]</span>' : ''}</div>` +
         `<div class="meta">観測 ${e.count}回 ・ 最小 ${e.min.toFixed(1)}m</div>`;
     } else {
@@ -1292,42 +1347,23 @@ function startGame(withSound = true) {
   sound.setMuted(!withSound);
   $('muteBtn').textContent = withSound ? 'SOUND ON' : 'SOUND OFF';
   sound.start();
-  // drop the decorative title-screen shadow so it can't be photographed
-  creatures.length = 0;
   const st = $('start');
   st.classList.add('leaving');
   document.body.classList.add('playing');
-  window.setTimeout(() => (st.hidden = true), 1400);
+  window.setTimeout(() => {
+    st.hidden = true;
+    titleScene.stop();
+  }, 1400);
   updateDexCount();
   window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 1600);
 }
 $('startSound').addEventListener('click', () => startGame(true));
 $('startMute').addEventListener('click', () => startGame(false));
 
-// ---- title screen: a huge shadow drifts slowly beneath the empty sea
-let titleGap = 1.5;
-function titleUpdate(dt: number) {
-  for (let i = creatures.length - 1; i >= 0; i--) {
-    creatures[i].update(dt);
-    if (creatures[i].phase === 'dead') creatures.splice(i, 1);
-  }
-  if (creatures.length) return;
-  titleGap -= dt;
-  if (titleGap > 0) return;
-  titleGap = 3;
-  const id = pick<SpeciesId>(['serpent', 'whale', 'plesio', 'serpent']);
-  const def = specById(id);
-  const size = def.max * rand(0.8, 1);
-  const hd = rand(-0.5, 0.5) + (Math.random() < 0.5 ? 0 : Math.PI);
-  const back = size * 0.5 + 30;
-  const c = new Creature(def, size, boat.x - Math.cos(hd) * back, boat.y - Math.sin(hd) * back + rand(-15, 15), hd);
-  c.speed = def.speed * 0.7;
-  c.riseT = 6;
-  c.life = 14;
-  c.sinkT = 6;
-  c.preroll(4);
-  creatures.push(c);
-}
+// ---- title screen: side-view cross-section of the sea
+const titleScene = new TitleScene($<HTMLCanvasElement>('titleCv'));
+titleScene.start();
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('titleskip')) titleScene.skip(9);
 
 // ===========================================================================
 // loop
@@ -1341,13 +1377,11 @@ function frame(now: number) {
   last = now;
   if (modal) return;
   try {
-    if (started) update(dt);
-    else {
-      time += dt;
-      titleUpdate(dt);
-    }
-    render();
-    updateHud(dt);
+    if (started) {
+      update(dt);
+      render();
+      updateHud(dt);
+    } else time += dt;
   } catch (err) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
@@ -1369,6 +1403,7 @@ if (dbg && SPECIES.some((s) => s.id === dbg)) {
   const c = spawn(dbg, fwd(20).x, fwd(20).y, 'debug');
   c.emerge = 1;
   c.phase = 'swim';
+  if (new URLSearchParams(location.search).has('light')) toggleLight();
   if (new URLSearchParams(location.search).has('move')) {
     stick.x = Math.cos(boat.heading);
     stick.y = Math.sin(boat.heading);

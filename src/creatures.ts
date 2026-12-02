@@ -1,4 +1,4 @@
-import { TAU, rand, clamp, angleDiff, type Vec } from './util';
+import { TAU, rand, clamp, angleDiff, seeded, type Vec } from './util';
 
 export type SpeciesId = 'ray' | 'shark' | 'whale' | 'squid' | 'octopus' | 'serpent' | 'plesio';
 
@@ -14,7 +14,6 @@ export interface SpeciesDef {
   wobAmp: number; // heading oscillation (rad)
   wobFreq: number; // rad/s
   maxVis: number; // max silhouette opacity factor
-  rare?: boolean;
   where: string;
   item: string;
   hint: string;
@@ -32,12 +31,41 @@ export const SPECIES: SpeciesDef[] = [
     where: '深海（C3：観測ブイ）', item: 'ライト', hint: 'C3の点滅するブイ付近。強い光に引き寄せられる細長い影。', reaction: 'ライトへの走光反応' },
   { id: 'octopus', no: 5, name: 'タコ型', min: 30, max: 55, segs: 5, chain: 0.2, speed: 0.7, wobAmp: 0.2, wobFreq: 0.3, maxVis: 0.85,
     where: '深海（A4：難破船の影）', item: '音＋餌', hint: 'A4の沈没船付近。音と餌に反応し、無数の腕が広がる。', reaction: '音と餌への反応' },
-  { id: 'serpent', no: 6, name: 'サーペント型', min: 80, max: 150, segs: 64, chain: 1, speed: 8, wobAmp: 0.65, wobFreq: 1.0, maxVis: 0.85, rare: true,
+  { id: 'serpent', no: 6, name: 'サーペント型', min: 80, max: 150, segs: 64, chain: 1, speed: 8, wobAmp: 0.65, wobFreq: 1.0, maxVis: 0.85,
     where: '深海（D4：泡の噴出孔）', item: 'ライト', hint: 'D4の底なし沼。泡が昇る穴を照らすと、終わりのない影が横切る。', reaction: 'ライトへの反応' },
-  { id: 'plesio', no: 7, name: '首長竜型', min: 40, max: 70, segs: 24, chain: 1, speed: 3, wobAmp: 0.22, wobFreq: 0.55, maxVis: 0.85, rare: true,
+  { id: 'plesio', no: 7, name: '首長竜型', min: 40, max: 70, segs: 24, chain: 1, speed: 3, wobAmp: 0.22, wobFreq: 0.55, maxVis: 0.85,
     where: '外洋〜深海（B4：三本の岩柱）', item: '音', hint: 'B4の三本の岩柱の中央。音の響きに呼応し、異質な長い影が浮上する。', reaction: '音響への呼応' },
 ];
 export const specById = (id: SpeciesId) => SPECIES.find((s) => s.id === id)!;
+
+// ---------------------------------------------------------------------------
+// individual size + crowns
+// ---------------------------------------------------------------------------
+/** sizes are drawn as min + range * u^SIZE_BIAS (small individuals are more common) */
+export const SIZE_BIAS = 1.4;
+export const rollSize = (def: SpeciesDef) =>
+  Math.round((def.min + (def.max - def.min) * Math.pow(Math.random(), SIZE_BIAS)) * 10) / 10;
+
+export type Crown = 'maxGold' | 'maxSilver' | 'minGold' | 'minSilver';
+export const CROWN_LABEL: Record<Crown, string> = {
+  maxGold: '最大金冠',
+  maxSilver: '最大銀冠',
+  minGold: '最小金冠',
+  minSilver: '最小銀冠',
+};
+/**
+ * Crowns are judged on the sampling percentile (not the raw size ratio), so the
+ * big and small crowns are equally rare: gold = outer 3%, silver = next 7%.
+ */
+export function crownOf(def: SpeciesDef, size: number): Crown | null {
+  const r = clamp((size - def.min) / (def.max - def.min), 0, 1);
+  const u = Math.pow(r, 1 / SIZE_BIAS);
+  if (u >= 0.97) return 'maxGold';
+  if (u >= 0.9) return 'maxSilver';
+  if (u <= 0.03) return 'minGold';
+  if (u <= 0.1) return 'minSilver';
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // geometry helpers — every shape is a closed polygon in world meters
@@ -63,23 +91,27 @@ function angAt(p: Vec[], i: number) {
   return Math.atan2(a.y - b.y, a.x - b.x);
 }
 
-/** outline of a tapered body around a spine; w(u) = half width in meters */
+/** outline of a tapered body around a spine; w(u) = half width in meters; inf may be negative (inner core) */
 function body(p: Vec[], w: (u: number) => number, inf: number): Poly {
   const n = p.length;
   const Ls: Vec[] = [];
   const Rs: Vec[] = [];
+  const ww = (u: number) => {
+    const b = w(u);
+    return inf < 0 ? Math.max(b * 0.35, b + inf) : b + inf;
+  };
   for (let i = 0; i < n; i++) {
     const a = angAt(p, i);
     const c = Math.cos(a);
     const s = Math.sin(a);
-    const ww = w(i / (n - 1)) + inf;
-    Ls.push({ x: p[i].x - s * ww, y: p[i].y + c * ww });
-    Rs.push({ x: p[i].x + s * ww, y: p[i].y - c * ww });
+    const k = ww(i / (n - 1));
+    Ls.push({ x: p[i].x - s * k, y: p[i].y + c * k });
+    Rs.push({ x: p[i].x + s * k, y: p[i].y - c * k });
   }
   const a0 = angAt(p, 0);
   const a1 = angAt(p, n - 1);
-  const e0 = w(0) * 0.9 + inf;
-  const e1 = w(1) * 0.9 + inf;
+  const e0 = ww(0) * 0.9;
+  const e1 = ww(1) * 0.9;
   const tip = { x: p[0].x + Math.cos(a0) * e0, y: p[0].y + Math.sin(a0) * e0 };
   const tail = { x: p[n - 1].x - Math.cos(a1) * e1, y: p[n - 1].y - Math.sin(a1) * e1 };
   return [tip, ...Ls, tail, ...Rs.reverse()];
@@ -161,6 +193,71 @@ export function tracePolys(g: CanvasRenderingContext2D, polys: Poly[]) {
 }
 
 // ---------------------------------------------------------------------------
+// surface markings (spots / stripes / slits), stored in body coordinates
+// u = 0..1 along the spine, v = -1..1 across the body width
+// ---------------------------------------------------------------------------
+interface Mark {
+  kind: 'dot' | 'line';
+  pts: [number, number][]; // (u, v) pairs; a dot has one
+  r: number; // dot radius / line width, as a fraction of body length
+}
+
+function makeMarks(id: SpeciesId, seed: number): Mark[] {
+  const r = seeded(seed);
+  const out: Mark[] = [];
+  const dot = (u: number, v: number, rad: number) => out.push({ kind: 'dot', pts: [[u, v]], r: rad });
+  const line = (pts: [number, number][], w: number) => out.push({ kind: 'line', pts, r: w });
+  switch (id) {
+    case 'whale':
+      // whale-shark like grid of pale spots, lumps on the head, faint ridges
+      for (let i = 0; i < 110; i++) dot(0.08 + r() * 0.72, (r() * 2 - 1) * 0.85, 0.004 + r() * 0.004);
+      for (let i = 0; i < 10; i++) dot(0.015 + r() * 0.07, (r() * 2 - 1) * 0.5, 0.006 + r() * 0.004);
+      for (const v of [-0.62, -0.3, 0.3, 0.62]) line([[0.12, v], [0.35, v * 1.05], [0.6, v * 1.1], [0.78, v]], 0.0025);
+      for (let i = 0; i < 4; i++) {
+        const u = 0.25 + r() * 0.4;
+        const v = (r() * 2 - 1) * 0.6;
+        line([[u, v], [u + 0.03, v + (r() - 0.5) * 0.2]], 0.0015);
+      }
+      break;
+    case 'serpent':
+      for (let i = 4; i < 60; i += 4) {
+        const u = i / 63;
+        line([[u, -0.75], [u - 0.004, 0], [u, 0.75]], 0.0022);
+      }
+      for (let i = 0; i < 40; i++) dot(0.05 + r() * 0.8, (r() * 2 - 1) * 0.6, 0.0012 + r() * 0.001);
+      break;
+    case 'shark':
+      for (const s of [-1, 1]) {
+        for (let k = 0; k < 5; k++) {
+          const u = 0.17 + k * 0.018;
+          line([[u, s * 0.4], [u - 0.006, s * 0.65], [u - 0.012, s * 0.85]], 0.004);
+        }
+      }
+      line([[0.05, 0], [0.6, 0], [0.9, 0]], 0.006); // dorsal ridge
+      break;
+    case 'ray':
+      for (let i = 0; i < 46; i++) {
+        const u = 0.04 + r() * 0.4;
+        dot(u, (r() * 2 - 1) * 0.8, 0.006 + r() * 0.008);
+      }
+      line([[0.02, 0], [0.45, 0]], 0.006);
+      break;
+    case 'squid':
+      for (let i = 0; i < 40; i++) dot(0.08 + r() * 0.9, (r() * 2 - 1) * 0.8, 0.004 + r() * 0.004);
+      break;
+    case 'octopus':
+      for (let i = 0; i < 30; i++) dot(0.1 + r() * 0.85, (r() * 2 - 1) * 0.8, 0.005 + r() * 0.006);
+      break;
+    case 'plesio':
+      for (let i = 0; i < 50; i++) dot(0.42 + r() * 0.38, (r() * 2 - 1) * 0.85, 0.003 + r() * 0.004);
+      for (let i = 0; i < 12; i++) dot(0.06 + r() * 0.3, (r() * 2 - 1) * 0.6, 0.002 + r() * 0.002);
+      line([[0.03, 0], [0.4, 0], [0.75, 0], [0.95, 0]], 0.003);
+      break;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Creature: spine chain (each joint follows the previous one at fixed distance)
 // ---------------------------------------------------------------------------
 let NEXT = 1;
@@ -188,6 +285,11 @@ export class Creature {
   fleeAt = Infinity;
   fled = false;
   trigger = '';
+  /** set when this individual came from a rare appearance pattern */
+  rare = false;
+  marks: Mark[];
+  /** tentacle chains from the last polys() call (for sucker dots) */
+  arms: Vec[][] = [];
 
   constructor(def: SpeciesDef, size: number, x: number, y: number, heading: number) {
     this.def = def;
@@ -198,6 +300,7 @@ export class Creature {
     for (let i = 0; i < def.segs; i++) {
       this.pts.push({ x: x - Math.cos(heading) * this.seg * i, y: y - Math.sin(heading) * this.seg * i });
     }
+    this.marks = makeMarks(def.id, this.id * 7919 + 13);
   }
 
   get head() {
@@ -267,7 +370,31 @@ export class Creature {
     }
   }
 
-  /** silhouette polygons; inf = outward inflation in meters (used for soft layered "blur") */
+  /** half-width (m) of the main body at u (0 = head, 1 = tail of the spine) */
+  bodyW(u: number): number {
+    const L = this.size;
+    switch (this.def.id) {
+      case 'ray': {
+        const flap = 1 + 0.1 * Math.sin(this.t * 1.7);
+        return L * (u < 0.16 ? (0.07 + 0.43 * Math.pow(u / 0.16, 0.75)) * flap : u < 0.5 ? 0.5 * (1 - (u - 0.16) / 0.34) * flap + 0.02 : 0.011);
+      }
+      case 'shark':
+        return L * (u < 0.22 ? 0.085 * Math.pow(Math.sin(((u / 0.22) * Math.PI) / 2), 0.8) : 0.085 * Math.pow(1 - (u - 0.22) / 0.78, 1.3) + 0.006);
+      case 'whale':
+        return L * (u < 0.12 ? 0.09 + 0.03 * (u / 0.12) : u < 0.35 ? 0.12 : 0.12 * Math.pow(1 - (u - 0.35) / 0.65, 1.1) + 0.012);
+      case 'squid':
+        return L * pl(u, [[0, 0.004], [0.15, 0.03], [0.8, 0.045], [0.92, 0.04], [1, 0.05]]);
+      case 'octopus':
+        return L * pl(u, [[0, 0.05], [0.3, 0.075], [0.75, 0.07], [1, 0.035]]);
+      case 'serpent':
+        return L * pl(u, [[0, 0.006], [0.012, 0.017], [0.025, 0.02], [0.045, 0.012], [0.08, 0.016], [0.3, 0.022], [0.7, 0.016], [0.95, 0.005], [1, 0.002]]);
+      case 'plesio':
+      default:
+        return L * pl(u, [[0, 0.012], [0.02, 0.022], [0.045, 0.012], [0.36, 0.02], [0.45, 0.075], [0.58, 0.105], [0.72, 0.07], [0.85, 0.025], [1, 0.004]]);
+    }
+  }
+
+  /** silhouette polygons; inf = outward inflation in meters (negative = inner core) */
   polys(inf = 0): Poly[] {
     const L = this.size;
     const P = this.pts;
@@ -275,104 +402,190 @@ export class Creature {
     const t = this.t;
     const out: Poly[] = [];
     const at = (u: number) => Math.round(u * (n - 1));
+    const w = (u: number) => this.bodyW(u);
+    out.push(body(P, w, inf));
+    const fin = inf > 0 ? inf : 0;
 
     switch (this.def.id) {
       case 'ray': {
-        const flap = 1 + 0.1 * Math.sin(t * 1.7);
-        out.push(
-          body(P, (u) =>
-            L * (u < 0.16 ? (0.07 + 0.43 * Math.pow(u / 0.16, 0.75)) * flap : u < 0.5 ? 0.5 * (1 - (u - 0.16) / 0.34) * flap + 0.02 : 0.011),
-          inf),
-        );
-        out.push(...both(P[0], angAt(P, 0), [[0, 0.035], [0.07, 0.06], [0.08, 0.035], [0, 0.01]], L, inf));
+        out.push(...both(P[0], angAt(P, 0), [[0, 0.035], [0.07, 0.06], [0.08, 0.035], [0, 0.01]], L, fin));
         break;
       }
       case 'shark': {
-        out.push(
-          body(P, (u) =>
-            L * (u < 0.22 ? 0.085 * Math.pow(Math.sin(((u / 0.22) * Math.PI) / 2), 0.8) : 0.085 * Math.pow(1 - (u - 0.22) / 0.78, 1.3) + 0.006),
-          inf),
-        );
         const i1 = at(0.3);
-        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.05], [-0.09, 0.21], [-0.14, 0.22], [-0.07, 0.06]], L, inf));
+        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.05], [-0.09, 0.21], [-0.14, 0.22], [-0.07, 0.06]], L, fin));
         const i2 = at(0.64);
-        out.push(...both(P[i2], angAt(P, i2), [[0, 0.02], [-0.04, 0.065], [-0.065, 0.06], [-0.04, 0.02]], L, inf));
-        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.04, 0.012], [-0.08, 0.14], [-0.035, 0], [-0.08, -0.14], [0.04, -0.012]], L, inf));
+        out.push(...both(P[i2], angAt(P, i2), [[0, 0.02], [-0.04, 0.065], [-0.065, 0.06], [-0.04, 0.02]], L, fin));
+        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.04, 0.012], [-0.08, 0.14], [-0.035, 0], [-0.08, -0.14], [0.04, -0.012]], L, fin));
         break;
       }
       case 'whale': {
-        out.push(
-          body(P, (u) =>
-            L * (u < 0.12 ? 0.09 + 0.03 * (u / 0.12) : u < 0.35 ? 0.12 : 0.12 * Math.pow(1 - (u - 0.35) / 0.65, 1.1) + 0.012),
-          inf),
-        );
         const i1 = at(0.28);
         const fl = 0.02 * Math.sin(t * 0.9);
-        out.push(...both(P[i1], angAt(P, i1), [[0, 0.1], [-0.12 + fl, 0.31], [-0.18 + fl, 0.33], [-0.07, 0.11]], L, inf));
-        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.03, 0], [-0.03, 0.19], [-0.1, 0.21], [-0.055, 0.02], [-0.055, -0.02], [-0.1, -0.21], [-0.03, -0.19]], L, inf));
+        out.push(...both(P[i1], angAt(P, i1), [[0, 0.1], [-0.12 + fl, 0.31], [-0.18 + fl, 0.33], [-0.07, 0.11]], L, fin));
+        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.03, 0], [-0.03, 0.19], [-0.1, 0.21], [-0.055, 0.02], [-0.055, -0.02], [-0.1, -0.21], [-0.03, -0.19]], L, fin));
         break;
       }
       case 'squid': {
-        out.push(body(P, (u) => L * pl(u, [[0, 0.004], [0.15, 0.03], [0.8, 0.045], [0.92, 0.04], [1, 0.05]]), inf));
-        out.push(...both(P[1], angAt(P, 1), [[0.03, 0.008], [-0.07, 0.11], [-0.14, 0.02]], L, inf));
+        out.push(...both(P[1], angAt(P, 1), [[0.03, 0.008], [-0.07, 0.11], [-0.14, 0.02]], L, fin));
         const root = P[n - 1];
         const back = angAt(P, n - 1) + Math.PI;
+        const arms: Vec[][] = [];
         for (let k = 0; k < 8; k++) {
           const off = ((k - 3.5) / 3.5) * 0.38;
           const a = arm(root, back + off, L * 0.2, 9, t, k * 0.9, 0.5);
+          arms.push(a);
           out.push(body(a, (u) => L * 0.012 * (1 - 0.85 * u), inf));
         }
         for (const s of [-1, 1]) {
           const a = arm(root, back + s * 0.1, L * 0.52, 16, t * 0.8, s * 2, 0.35);
+          arms.push(a);
           out.push(body(a, (u) => L * (u > 0.84 ? 0.012 * Math.sin(((u - 0.84) / 0.16) * Math.PI) + 0.003 : 0.0055 * (1 - 0.4 * u)), inf));
         }
+        if (inf === 0) this.arms = arms;
         break;
       }
       case 'octopus': {
-        out.push(body(P, (u) => L * pl(u, [[0, 0.05], [0.3, 0.075], [0.75, 0.07], [1, 0.035]]), inf));
         const root = P[0];
         const hd = angAt(P, 0);
         const range = 1.3 + 4.4 * this.spread;
         const web: Vec[] = [];
+        const arms: Vec[][] = [];
         for (let k = 0; k < 8; k++) {
           const base = hd + Math.PI + (k / 7 - 0.5) * range;
           const a = arm(root, base, L * 0.45, 13, t, k * 0.8, 0.7);
+          arms.push(a);
           out.push(body(a, (u) => L * (0.028 * (1 - 0.92 * u) + 0.001), inf));
           web.push(a[3]);
         }
         web.push({ x: root.x, y: root.y });
         out.push(web);
+        if (inf === 0) this.arms = arms;
         break;
       }
       case 'serpent': {
-        const w = (u: number) =>
-          L * pl(u, [[0, 0.006], [0.012, 0.017], [0.025, 0.02], [0.045, 0.012], [0.08, 0.016], [0.3, 0.022], [0.7, 0.016], [0.95, 0.005], [1, 0.002]]);
-        out.push(body(P, w, inf));
         for (let i = 5; i < n * 0.86; i += 3) {
           const ww = w(i / (n - 1)) / L;
           const sp = 0.011 + 0.004 * Math.sin(i);
-          out.push(...both(P[i], angAt(P, i), [[0.004, ww * 0.8], [-0.012, ww + sp], [-0.01, ww * 0.6]], L, inf));
+          out.push(...both(P[i], angAt(P, i), [[0.004, ww * 0.8], [-0.012, ww + sp], [-0.01, ww * 0.6]], L, fin));
         }
-        out.push(...both(P[1], angAt(P, 1), [[0, 0.012], [-0.03, 0.035], [-0.06, 0.042], [-0.025, 0.018]], L, inf));
-        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.004, 0], [-0.02, 0.016], [-0.04, 0], [-0.02, -0.016]], L, inf));
+        out.push(...both(P[1], angAt(P, 1), [[0, 0.012], [-0.03, 0.035], [-0.06, 0.042], [-0.025, 0.018]], L, fin));
+        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.004, 0], [-0.02, 0.016], [-0.04, 0], [-0.02, -0.016]], L, fin));
         break;
       }
       case 'plesio': {
-        out.push(
-          body(P, (u) =>
-            L * pl(u, [[0, 0.012], [0.02, 0.022], [0.045, 0.012], [0.36, 0.02], [0.45, 0.075], [0.58, 0.105], [0.72, 0.07], [0.85, 0.025], [1, 0.004]]),
-          inf),
-        );
         const f1 = 0.045 * Math.sin(t * 1.4);
         const f2 = 0.045 * Math.sin(t * 1.4 + 1.6);
         const i1 = at(0.48);
         const i2 = at(0.69);
-        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.06], [-0.03 + f1, 0.2], [-0.08 + f1, 0.25], [-0.11 + f1, 0.23], [-0.05, 0.07]], L, inf));
-        out.push(...both(P[i2], angAt(P, i2), [[0.02, 0.05], [-0.03 + f2, 0.16], [-0.07 + f2, 0.2], [-0.09 + f2, 0.18], [-0.04, 0.05]], L, inf));
+        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.06], [-0.03 + f1, 0.2], [-0.08 + f1, 0.25], [-0.11 + f1, 0.23], [-0.05, 0.07]], L, fin));
+        out.push(...both(P[i2], angAt(P, i2), [[0.02, 0.05], [-0.03 + f2, 0.16], [-0.07 + f2, 0.2], [-0.09 + f2, 0.18], [-0.04, 0.05]], L, fin));
         break;
       }
     }
     return out;
+  }
+
+  /** body point at (u along spine, v across width) */
+  private bodyPoint(u: number, v: number): Vec {
+    const P = this.pts;
+    const f = clamp(u, 0, 1) * (P.length - 1);
+    const i = Math.min(P.length - 2, Math.floor(f));
+    const k = f - i;
+    const a = P[i];
+    const b = P[i + 1];
+    const x = a.x + (b.x - a.x) * k;
+    const y = a.y + (b.y - a.y) * k;
+    const ang = Math.atan2(a.y - b.y, a.x - b.x);
+    const wv = this.bodyW(u) * v;
+    return { x: x - Math.sin(ang) * wv, y: y + Math.cos(ang) * wv };
+  }
+
+  /** add the markings to the current path; returns false if there is nothing to draw */
+  traceMarks(g: CanvasRenderingContext2D, kind: 'dot' | 'line'): boolean {
+    const L = this.size;
+    let any = false;
+    g.beginPath();
+    for (const m of this.marks) {
+      if (m.kind !== kind) continue;
+      any = true;
+      if (kind === 'dot') {
+        const p = this.bodyPoint(m.pts[0][0], m.pts[0][1]);
+        const r = Math.max(m.r * L * 1.5, 0.14);
+        g.moveTo(p.x + r, p.y);
+        g.arc(p.x, p.y, r, 0, TAU);
+      } else {
+        m.pts.forEach(([u, v], i) => {
+          const p = this.bodyPoint(u, v);
+          if (i) g.lineTo(p.x, p.y);
+          else g.moveTo(p.x, p.y);
+        });
+      }
+    }
+    if (kind === 'dot' && this.arms.length) {
+      // sucker rows along the tentacles
+      const r = L * 0.0035;
+      for (const a of this.arms) {
+        for (let j = 2; j < a.length - 1; j += 1) {
+          g.moveTo(a[j].x + r, a[j].y);
+          g.arc(a[j].x, a[j].y, r * (1 - j / a.length) + r * 0.3, 0, TAU);
+        }
+      }
+      any = true;
+    }
+    return any;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// soft silhouette renderer (no ctx.filter — stacked thin layers, mobile friendly)
+// ---------------------------------------------------------------------------
+export interface ShadowStyle {
+  rgb: string; // 'r,g,b' of the shadow body
+  alpha: number; // opacity at the core of the body
+  soft: number; // width of the soft edge in meters
+  core: number; // extra darkness along the spine (0..1)
+  marks: number; // opacity of pale markings
+  markRgb?: string;
+  rim: number; // opacity of a faint pale rim (fin edges etc.)
+  lw: number; // 1 screen pixel in meters
+}
+
+const LAYERS = 6;
+export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: ShadowStyle) {
+  if (s.alpha <= 0.005) return;
+  // each layer adds a little opacity; inner layers overlap more -> smooth falloff to the edge
+  const a = 1 - Math.pow(1 - s.alpha, 1 / LAYERS);
+  g.fillStyle = `rgba(${s.rgb},${a})`;
+  for (let k = LAYERS - 1; k >= 0; k--) {
+    tracePolys(g, c.polys((s.soft * k) / (LAYERS - 1)));
+    g.fill();
+  }
+  // darker core along the backbone gives the body volume
+  if (s.core > 0) {
+    tracePolys(g, c.polys(-c.size * 0.02));
+    g.fillStyle = `rgba(${s.rgb},${s.alpha * s.core})`;
+    g.fill();
+  }
+  const mrgb = s.markRgb ?? '170,205,222';
+  if (s.marks > 0.004) {
+    if (c.traceMarks(g, 'dot')) {
+      g.fillStyle = `rgba(${mrgb},${s.marks})`;
+      g.fill();
+    }
+    if (c.traceMarks(g, 'line')) {
+      g.strokeStyle = `rgba(${mrgb},${s.marks * 0.8})`;
+      g.lineWidth = Math.max(c.size * 0.003, s.lw * 1.2);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.stroke();
+    }
+  }
+  if (s.rim > 0.004) {
+    tracePolys(g, c.polys(0));
+    g.strokeStyle = `rgba(${mrgb},${s.rim})`;
+    g.lineWidth = s.lw * 1.2;
+    g.stroke();
   }
 }
 
