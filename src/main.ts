@@ -113,6 +113,8 @@ let giantRipple = 0;
 /** opening scene: a colossal whale rises beneath the boat, moans, and sinks again */
 let intro: Creature | null = null;
 let introOff = false;
+let introPhase: 'none' | 'wait' | 'bubbles' | 'whale' = 'none';
+let introAt = 0;
 let devRare = false;
 const RARE_MSG: Record<SpeciesId, string> = {
   ray: '— 影が、いくつも連なっている —',
@@ -155,7 +157,7 @@ function toast(msg: string, dur = 2.8) {
 }
 
 function addParticle(kind: PKind, x: number, y: number, max: number, r = 0, vx = 0, vy = 0) {
-  if (parts.length > 500) parts.shift();
+  if (parts.length > 900) parts.shift();
   parts.push({ x, y, vx, vy, life: 0, max, r, kind });
 }
 function bubbleBurst(x: number, y: number, n: number, spread: number) {
@@ -602,9 +604,9 @@ function update(dt: number) {
 
   // ---- roamers in their home areas
   const area = areaOf(boat.x, boat.y);
-  if (intro && (intro.phase === 'dead' || !creatures.includes(intro))) afterIntro();
+  introUpdate(dt);
   for (const w of WANDER) {
-    if (intro) break;
+    if (introPhase !== 'none') break;
     if (!w.areas.includes(area)) continue;
     const n = creatures.reduce((k, c) => k + (c.def.id === w.id && c.trigger === '徘徊' ? 1 : 0), 0);
     if (n >= w.max || pending.some((p) => p.id === w.id)) continue;
@@ -1855,6 +1857,7 @@ function markDexSeen() {
 $('tutorialModal').addEventListener('click', () => {
   setFlag(FLAG_TUTORIAL);
   closeModal();
+  if (introPhase === 'wait') window.setTimeout(startIntro, 500);
 });
 
 function startGame(withSound = true) {
@@ -1877,16 +1880,48 @@ function startGame(withSound = true) {
   setZoom(0.5);
   zoom = 0.5;
   if (introOff) afterIntro();
-  else window.setTimeout(startIntro, 1200);
+  else {
+    introPhase = 'wait';
+    if (!flag(FLAG_TUTORIAL)) window.setTimeout(() => openModal('tutorialModal'), 1500);
+    else window.setTimeout(startIntro, 1200);
+  }
 }
 
+/** opening: bubbles boil up around the boat, then the colossal shadow rises */
 function startIntro() {
+  introPhase = 'bubbles';
+  introAt = time;
+  sound.swell();
+}
+
+function introUpdate(dt: number) {
+  if (introPhase === 'bubbles') {
+    const k = clamp((time - introAt) / 3, 0, 1);
+    const n = Math.floor((8 + 70 * k) * dt + Math.random());
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, TAU);
+      const d = Math.sqrt(Math.random()) * (30 + 60 * k);
+      addParticle('bubble', boat.x + Math.cos(a) * d, boat.y + Math.sin(a) * d, rand(1, 2.6), rand(0.6, 2.2));
+    }
+    if (Math.random() < dt * (1 + 4 * k)) addParticle('ripple', boat.x + rand(-50, 50), boat.y + rand(-40, 40), rand(3, 5), rand(2, 6));
+    if (time - introAt > 3.2) spawnIntroWhale();
+  } else if (introPhase === 'whale') {
+    if (intro && intro.phase === 'rise' && Math.random() < dt * 25) {
+      const a = rand(0, TAU);
+      const d = Math.sqrt(Math.random()) * 90;
+      addParticle('bubble', boat.x + Math.cos(a) * d, boat.y + Math.sin(a) * d, rand(1, 2.4), rand(0.5, 1.8));
+    }
+    if (!intro || intro.phase === 'dead' || !creatures.includes(intro)) afterIntro();
+  }
+}
+
+function spawnIntroWhale() {
   const def = specById('whale');
-  const size = 170;
+  const size = 510;
   const hd = boat.heading + (Math.random() < 0.5 ? 1 : -1) * Math.PI * 0.5 + rand(-0.3, 0.3);
   // the middle of the body lies right under the boat
   const c = new Creature(def, size, boat.x + Math.cos(hd) * size * 0.45, boat.y + Math.sin(hd) * size * 0.45, hd);
-  c.speed = 1.3;
+  c.speed = 2;
   c.turnRate = 0;
   c.riseT = 7;
   c.life = 6;
@@ -1896,8 +1931,8 @@ function startIntro() {
   creatures.push(c);
   intro = c;
   giant = c;
-  sound.swell();
-  window.setTimeout(() => toast('— 真下に、何かいる —', 3), 2500);
+  introPhase = 'whale';
+  window.setTimeout(() => toast('— 真下に、何かいる —', 3), 1500);
   window.setTimeout(() => {
     sound.call('deep');
     window.setTimeout(() => sound.call('whale'), 1800);
@@ -1906,9 +1941,9 @@ function startIntro() {
 
 function afterIntro() {
   intro = null;
+  introPhase = 'none';
   setZoom(1);
-  if (!flag(FLAG_TUTORIAL)) window.setTimeout(() => openModal('tutorialModal'), 600);
-  else window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 600);
+  window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 600);
 }
 $('startSound').addEventListener('click', () => startGame(true));
 $('startMute').addEventListener('click', () => startGame(false));
@@ -1960,6 +1995,10 @@ requestAnimationFrame(frame);
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('intro')) {
   setFlag(FLAG_TUTORIAL);
   startGame(true);
+  const ff = Number(new URLSearchParams(location.search).get('ff') || 0);
+  if (ff) window.setTimeout(() => {
+    for (let k = 0; k < ff / 0.05; k++) update(0.05);
+  }, 1500);
 }
 const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).get('spawn') as SpeciesId | null;
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
