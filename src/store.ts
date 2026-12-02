@@ -1,4 +1,4 @@
-import type { SpeciesId } from './creatures';
+import type { SpeciesId, Crown } from './creatures';
 
 export interface DexEntry {
   count: number;
@@ -9,6 +9,7 @@ export interface DexEntry {
   first: string;
   last: string;
   maxUpdated: boolean; // last observation set a new max
+  crowns?: Partial<Record<Crown, number>>; // crown -> how many times earned
 }
 interface SaveData {
   v: 1;
@@ -56,7 +57,7 @@ export function resetSave() {
   persist();
 }
 
-export function record(id: SpeciesId, size: number, makeShot: () => string) {
+export function record(id: SpeciesId, size: number, crown: Crown | null, makeShot: () => string) {
   const prev = data.dex[id];
   const isNew = !prev;
   const isMax = !!prev && size > prev.max;
@@ -68,6 +69,12 @@ export function record(id: SpeciesId, size: number, makeShot: () => string) {
   e.min = Math.min(e.min, size);
   e.last = now;
   e.maxUpdated = isMax;
+  let newCrown = false;
+  if (crown) {
+    e.crowns = e.crowns ?? {};
+    newCrown = !e.crowns[crown];
+    e.crowns[crown] = (e.crowns[crown] ?? 0) + 1;
+  }
   if (isNew || size >= e.shotSize) {
     e.shot = makeShot();
     e.shotSize = size;
@@ -75,5 +82,5 @@ export function record(id: SpeciesId, size: number, makeShot: () => string) {
   data.dex[id] = e;
   data.log++;
   persist();
-  return { entry: e, isNew, isMax, isMin, logNo: data.log };
+  return { entry: e, isNew, isMax, isMin, newCrown, logNo: data.log };
 }

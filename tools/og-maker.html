@@ -14,7 +14,7 @@
   <body>
     <canvas id="c" width="1200" height="630"></canvas>
     <script type="module">
-      import { Creature, specById, tracePolys } from '/src/creatures.ts';
+      import { Creature, specById, drawSilhouette } from '/src/creatures.ts';
       import { drawBoat } from '/src/boat.ts';
       import { seeded } from '/src/util.ts';
 
@@ -24,7 +24,7 @@
       const JP = '"Noto Sans JP", sans-serif';
       const SERIF = '"Cormorant Garamond", serif';
       const MINCHO = '"Shippori Mincho", serif';
-      const txt = 'DEEP SHADOW この海には「何か」がいる 無料ブラウザ観測ゲーム REC';
+      const txt = 'DEEP SHADOW この海には「何か」がいる 巨大海洋生物探索ゲーム REC';
       await Promise.all([`300 80px ${SERIF}`, `400 24px ${MINCHO}`, `500 18px ${MINCHO}`, `700 24px ${MONO}`].map((f) => document.fonts.load(f, txt)));
 
       const rnd = seeded(7);
@@ -49,11 +49,7 @@
       g.translate(790, 330);
       g.scale(PPM, PPM);
       g.translate(-cx, -cy);
-      for (const [inf, a] of [[4.5, 0.14], [2.2, 0.2], [0, 0.42]]) {
-        tracePolys(g, sp.polys(inf));
-        g.fillStyle = `rgba(2,9,20,${a})`;
-        g.fill();
-      }
+      drawSilhouette(g, sp, { rgb: '5,17,32', alpha: 0.72, soft: 1.4, core: 0.35, marks: 0.08, rim: 0.05, lw: 1 / PPM });
       g.restore();
 
       // ---- surface squiggles
@@ -179,7 +175,7 @@
       g.letterSpacing = '5px';
       g.fillStyle = 'rgba(226,184,102,0.85)';
       g.font = `500 15px ${MINCHO}`;
-      g.fillText('無料ブラウザ観測ゲーム', 82, 536);
+      g.fillText('巨大海洋生物探索ゲーム', 82, 536);
       g.fillStyle = 'rgba(226,184,102,0.6)';
       g.fillRect(82, 504, 36, 1);
 

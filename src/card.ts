@@ -1,4 +1,4 @@
-import { tracePolys, straightPose, type SpeciesDef, type Poly } from './creatures';
+import { tracePolys, straightPose, CROWN_LABEL, type SpeciesDef, type Poly, type Crown } from './creatures';
 import { drawBoat } from './boat';
 import { pad } from './util';
 
@@ -13,6 +13,8 @@ export interface CardInfo {
   isNew: boolean;
   isMax: boolean;
   isMin: boolean;
+  crown: Crown | null;
+  rare: boolean;
   note: string;
   date: Date;
 }
@@ -21,13 +23,17 @@ const MONO = '"JetBrains Mono", "Noto Sans JP", monospace';
 const JP = '"Noto Sans JP", sans-serif';
 const CW = 1080;
 const CH = 1440;
+const VERMILION = '#d9472b';
+const GOLD = '#e2b866';
+const SILVER = '#c9d5dc';
 
 const fmtDate = (d: Date) => `${d.getFullYear()}.${pad(d.getMonth() + 1, 2)}.${pad(d.getDate(), 2)}`;
 const fmtTime = (d: Date) => `${pad(d.getHours(), 2)}:${pad(d.getMinutes(), 2)}:${pad(d.getSeconds(), 2)}`;
+export const GAME_TAGLINE = '巨大海洋生物探索ゲーム';
 
 async function fontsReady(text: string) {
   if (!document.fonts) return;
-  const specs = [`400 30px ${JP}`, `700 30px ${JP}`, `900 30px ${JP}`, `400 30px ${MONO}`, `700 30px ${MONO}`];
+  const specs = [`400 30px ${JP}`, `500 30px ${JP}`, `700 30px ${JP}`, `900 30px ${JP}`, `400 30px ${MONO}`, `700 30px ${MONO}`];
   try {
     await Promise.race([
       Promise.all(specs.map((s) => document.fonts.load(s, text))),
@@ -63,27 +69,44 @@ function bbox(polys: Poly[]) {
   return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
 }
 
-function stamp(g: CanvasRenderingContext2D, x: number, y: number, label: string, color: string) {
+/** small, slightly rotated vermilion stamp, anchored at its right edge */
+function stamp(g: CanvasRenderingContext2D, right: number, y: number, label: string, color: string) {
+  g.save();
+  g.font = `700 22px ${JP}`;
+  const tw = g.measureText(label).width;
+  g.translate(right - tw - 12, y);
+  g.rotate(-0.06);
+  g.globalAlpha = 0.85;
+  g.strokeStyle = color;
+  g.lineWidth = 2;
+  g.strokeRect(-10, -24, tw + 20, 34);
+  g.fillStyle = color;
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  g.fillText(label, 0, 1);
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 26; i++) {
+    g.globalAlpha = Math.random() * 0.5;
+    g.fillRect(-10 + Math.random() * (tw + 20), -24 + Math.random() * 34, 2 + Math.random() * 3, 1 + Math.random() * 2);
+  }
+  g.restore();
+}
+
+function crownIcon(g: CanvasRenderingContext2D, x: number, y: number, s: number, color: string) {
   g.save();
   g.translate(x, y);
-  g.rotate(-0.1);
-  g.globalAlpha = 0.85;
-  g.font = `700 34px ${JP}`;
-  const tw = g.measureText(label).width;
-  g.strokeStyle = color;
-  g.lineWidth = 3;
-  g.strokeRect(-14, -34, tw + 28, 50);
-  g.lineWidth = 1;
-  g.strokeRect(-9, -29, tw + 18, 40);
   g.fillStyle = color;
-  g.textBaseline = 'alphabetic';
-  g.fillText(label, 0, 4);
-  // ink speckle wear
-  g.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 40; i++) {
-    g.globalAlpha = Math.random() * 0.5;
-    g.fillRect(-14 + Math.random() * (tw + 28), -34 + Math.random() * 50, 2 + Math.random() * 3, 1 + Math.random() * 2);
-  }
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(0, -s * 0.62);
+  g.lineTo(s * 0.26, -s * 0.3);
+  g.lineTo(s * 0.5, -s * 0.78);
+  g.lineTo(s * 0.74, -s * 0.3);
+  g.lineTo(s, -s * 0.62);
+  g.lineTo(s, 0);
+  g.closePath();
+  g.fill();
+  g.fillRect(0, s * 0.08, s, s * 0.14);
   g.restore();
 }
 
@@ -110,9 +133,10 @@ function tape(g: CanvasRenderingContext2D, x: number, y: number, rot: number) {
 export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   const sp = info.species;
   const sizeStr = info.size.toFixed(1);
-  const title = '無料ブラウザ観測ゲーム「DEEP SHADOW」';
+  const footer = `${GAME_TAGLINE}「DEEP SHADOW」`;
+  const site = (location.host + location.pathname).replace(/\/(index\.html)?$/, '');
   await fontsReady(
-    `DEEP SHADOW / 観測記録 OBSERVATION LOG #0123456789 海洋観測報告書 MARINE OBSERVATION REPORT 分類 推定体長 観測海域 観測数 所見 回目 水深 最大 最小 初記録 サイズ比較 SIZE COMPARISON SHIP TARGET REC ${sp.name} ${info.note} ${title} 研究班 レア 個体 m.:/()[]【】`,
+    `DEEP SHADOW 観測記録 #0123456789 海洋観測報告書 分類 推定体長 観測海域 観測数 所見 回目 水深 最大最小記録更新 初記録 金冠銀冠 サイズ比較 SIZE CLASS LENGTH AREA COUNT NOTES SHIP TARGET REC RARE ${sp.name} ${info.note} ${footer} ${site} m.:/()[]「」`,
   );
 
   const C = document.createElement('canvas');
@@ -134,20 +158,21 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   g.lineWidth = 2;
   g.strokeRect(28, 28, CW - 56, CH - 56);
 
-  // header
+  // ---- header: title left, log number right (no duplicated English)
   g.textBaseline = 'alphabetic';
+  g.textAlign = 'left';
   g.font = `500 32px ${MONO}`;
   g.fillStyle = '#b7cfdc';
-  g.textAlign = 'left';
-  g.fillText('DEEP SHADOW / 観測記録', 64, 92);
+  g.fillText('DEEP SHADOW', 64, 92);
   g.textAlign = 'right';
-  g.font = `400 28px ${MONO}`;
+  g.font = `400 30px ${MONO}`;
   const num = `#${pad(info.logNo, 4)}`;
-  g.fillStyle = '#e2b866';
+  g.fillStyle = GOLD;
   g.fillText(num, CW - 64, 92);
   const nw = g.measureText(num).width;
-  g.fillStyle = '#8fa9b8';
-  g.fillText('OBSERVATION LOG ', CW - 64 - nw, 92);
+  g.font = `500 26px ${JP}`;
+  g.fillStyle = '#9fb8c6';
+  g.fillText('観測記録 ', CW - 64 - nw, 92);
 
   // ---- photo (taped)
   const pw = 860;
@@ -162,7 +187,6 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   g.fillStyle = '#d9d6cc';
   g.fillRect(-pw / 2 - 10, -ph / 2 - 10, pw + 20, ph + 20);
   g.drawImage(info.photo, -pw / 2, -ph / 2, pw, ph);
-  // finder overlay
   g.strokeStyle = 'rgba(220,240,248,0.75)';
   g.lineWidth = 2;
   const m = 26;
@@ -221,10 +245,6 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   g.fillStyle = '#ece6d4';
   g.font = `700 40px ${JP}`;
   g.fillText('海洋観測報告書', 64, y);
-  g.textAlign = 'right';
-  g.font = `400 20px ${MONO}`;
-  g.fillStyle = '#7f9aab';
-  g.fillText('MARINE OBSERVATION REPORT', CW - 64, y);
   y += 20;
   g.fillStyle = 'rgba(236,230,212,0.7)';
   g.fillRect(64, y, CW - 128, 2);
@@ -233,14 +253,16 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
     g.fillStyle = 'rgba(150,190,210,0.25)';
     g.fillRect(64, yy, CW - 128, 1);
   };
+  /** item label with its English right beside it: "分類 / CLASS" */
   const label = (txt: string, en: string, yy: number) => {
     g.textAlign = 'left';
     g.fillStyle = '#9db6c4';
-    g.font = `500 26px ${JP}`;
+    g.font = `500 24px ${JP}`;
     g.fillText(txt, 80, yy);
+    const w = g.measureText(txt).width;
     g.font = `400 15px ${MONO}`;
-    g.fillStyle = '#5f7c8e';
-    g.fillText(en, 80, yy + 22);
+    g.fillStyle = '#62808f';
+    g.fillText(` / ${en}`, 80 + w + 2, yy);
   };
   const VX = 300;
   g.fillStyle = 'rgba(150,190,210,0.25)';
@@ -253,26 +275,22 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   g.fillStyle = '#f3eee0';
   g.font = `900 44px ${JP}`;
   g.fillText(sp.name, VX, ry + 8);
-  const nmW = g.measureText(sp.name).width; void nmW;
-  g.font = `700 24px ${JP}`;
-  g.fillStyle = '#f2c94c';
-  /*rare-tag*/
-  if (false) {
-    const w1 = g.measureText('【未確認 / ').width;
-    g.fillStyle = '#ff5a43';
-    g.font = `700 24px ${MONO}`;
-    g.fillText('GIANT CLASS', VX + nmW + 24 + w1, ry + 4);
-    const w2 = g.measureText('GIANT CLASS').width;
-    g.font = `700 24px ${JP}`;
-    g.fillStyle = '#f2c94c';
-    g.fillText('】', VX + nmW + 24 + w1 + w2, ry + 4);
+  if (info.rare) {
+    const nmW = g.measureText(sp.name).width;
+    g.font = `700 18px ${MONO}`;
+    const rw = g.measureText('RARE').width;
+    g.strokeStyle = '#ff6a52';
+    g.lineWidth = 1.5;
+    g.strokeRect(VX + nmW + 22, ry - 18, rw + 16, 26);
+    g.fillStyle = '#ff6a52';
+    g.fillText('RARE', VX + nmW + 30, ry + 1);
   }
   ry += 32;
   rowLine(ry);
 
   // 推定体長
   ry += 84;
-  label('推定体長', 'EST. LENGTH', ry - 26);
+  label('推定体長', 'LENGTH', ry - 26);
   g.save();
   g.fillStyle = '#fbf5e4';
   g.shadowColor = 'rgba(255,240,200,0.35)';
@@ -283,10 +301,18 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   g.font = `700 52px ${MONO}`;
   g.fillText('m', VX + sw + 4, ry);
   g.restore();
-  const stampX = VX + sw + 90;
-  if (info.isMax) stamp(g, stampX, ry - 18, '[ 最大 ]', '#d9472b');
-  else if (info.isMin) stamp(g, stampX, ry - 18, '[ 最小 ]', '#d9472b');
-  else if (info.isNew) stamp(g, stampX, ry - 18, '[ 初記録 ]', '#c99a4a');
+  if (info.crown) {
+    const col = info.crown.endsWith('Gold') ? GOLD : SILVER;
+    const cx = VX + sw + 64;
+    crownIcon(g, cx, ry - 18, 34, col);
+    g.font = `700 26px ${JP}`;
+    g.fillStyle = col;
+    g.textAlign = 'left';
+    g.fillText(CROWN_LABEL[info.crown], cx + 44, ry - 14);
+  }
+  // personal-record stamp: small, top-right of the row
+  const recLabel = info.isMax ? '[ 最大記録更新 ]' : info.isMin ? '[ 最小記録更新 ]' : info.isNew ? '[ 初記録 ]' : '';
+  if (recLabel) stamp(g, CW - 84, ry - 66, recLabel, info.isNew && !info.isMax && !info.isMin ? '#c99a4a' : VERMILION);
   ry += 26;
   rowLine(ry);
 
@@ -331,14 +357,7 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   ry += 40;
   g.fillStyle = '#5d7586';
   g.fillRect(64, ry - 26, 6, 32);
-  g.textAlign = 'left';
-  g.fillStyle = '#a9c0cd';
-  g.font = `500 26px ${JP}`;
-  g.fillText('サイズ比較', 84, ry);
-  g.textAlign = 'right';
-  g.font = `400 20px ${MONO}`;
-  g.fillStyle = '#7f9aab';
-  g.fillText('SIZE COMPARISON', CW - 64, ry);
+  label('サイズ比較', 'SIZE', ry);
 
   const zoneTop = ry + 20;
   const zoneH = CH - 92 - zoneTop - 70;
@@ -346,11 +365,28 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   const polys = pose.polys(0);
   const bb = bbox(polys);
   const gap = 46;
-  const availW = CW - 128 - 40 - gap;
-  const ppm = Math.min(availW / (10 + bb.w), zoneH / Math.max(bb.h, 4));
+  const left = 84;
+  const right = CW - 84;
+  const shipLabel = ['SHIP ', '(10m)'];
+  const tgtLabel = ['TARGET ', `(${sizeStr}m)`];
+  const labelW = ([a, b]: string[]) => {
+    g.font = `700 26px ${MONO}`;
+    const wa = g.measureText(a).width;
+    g.font = `400 26px ${MONO}`;
+    return wa + g.measureText(b).width;
+  };
+  const shipLW = labelW(shipLabel);
+  const tgtLW = labelW(tgtLabel);
+  // the ship slot is at least as wide as its own label, so the target never starts under it
+  const avail = right - left - gap;
+  let ppm = avail / (10 + bb.w);
+  if (10 * ppm < shipLW) ppm = (avail - shipLW) / bb.w;
+  ppm = Math.min(ppm, zoneH / Math.max(bb.h, 4));
+  const shipSlot = Math.max(10 * ppm, shipLW);
   const cy = zoneTop + zoneH / 2;
-  const shipX = 84;
-  const tgtX = shipX + 10 * ppm + gap;
+  const shipX = left;
+  const tgtX = left + shipSlot + gap;
+  const tgtW = bb.w * ppm;
 
   g.save();
   g.translate(shipX + 5 * ppm, cy);
@@ -382,23 +418,21 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
     g.stroke();
   };
   bracket(shipX, shipX + 10 * ppm);
-  bracket(tgtX, tgtX + bb.w * ppm);
-  const tag = (x: number, a: string, b: string, align: CanvasTextAlign) => {
+  bracket(tgtX, tgtX + tgtW);
+  const tag = (x: number, [a, b]: string[]) => {
     g.textAlign = 'left';
     g.font = `700 26px ${MONO}`;
     const wa = g.measureText(a).width;
-    g.font = `400 26px ${MONO}`;
-    const wb = g.measureText(b).width;
-    const start = align === 'center' ? x - (wa + wb) / 2 : x;
-    g.font = `700 26px ${MONO}`;
     g.fillStyle = '#e8eef0';
-    g.fillText(a, start, brY + 40);
+    g.fillText(a, x, brY + 40);
     g.font = `400 26px ${MONO}`;
     g.fillStyle = '#d7b27a';
-    g.fillText(b, start + wa, brY + 40);
+    g.fillText(b, x + wa, brY + 40);
   };
-  tag(shipX - 8, 'SHIP ', '(10m)', 'left');
-  tag(tgtX + (bb.w * ppm) / 2, 'TARGET ', `(${sizeStr}m)`, 'center');
+  tag(shipX, shipLabel);
+  // centre the target label under its bracket, but never over the ship label or past the edge
+  const tgtLX = Math.min(right - tgtLW, Math.max(tgtX + tgtW / 2 - tgtLW / 2, shipX + shipLW + 28));
+  tag(tgtLX, tgtLabel);
 
   // ---- footer
   const fy = CH - 92;
@@ -407,11 +441,11 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   g.textAlign = 'left';
   g.fillStyle = '#cfe0e8';
   g.font = `700 28px ${JP}`;
-  g.fillText(title, 64, fy + 46);
+  g.fillText(footer, 64, fy + 46);
   g.textAlign = 'right';
   g.font = `400 20px ${MONO}`;
   g.fillStyle = '#7f9aab';
-  g.fillText(`${fmtDate(info.date)} / SENSOR: HIGH`, CW - 64, fy + 44);
+  g.fillText(site, CW - 64, fy + 44);
 
   return C;
 }

@@ -4,7 +4,7 @@ import {
   type Vec,
 } from './util';
 import { depthAt, zoneOf, makeSeaTexture, makeChart, TEXN, LM, LANDMARKS, PILLAR_PTS, COLLIDERS, BUOY_R, WRECK_ANGLE, type Landmark } from './world';
-import { SPECIES, Creature, specById, drawSilhouette, rollSize, type SpeciesId } from './creatures';
+import { SPECIES, Creature, specById, drawSilhouette, rollSize, crownOf, CROWN_LABEL, type SpeciesId, type Crown } from './creatures';
 import { Sound } from './audio';
 import { getSave, record, resetSave, foundCount } from './store';
 import { buildCard } from './card';
@@ -620,7 +620,7 @@ function drawCreature(c: Creature) {
   drawSilhouette(g, c, {
     rgb: '5,17,32',
     alpha: v * 0.78 * df,
-    soft: 1 + (1 - v) * 5 + c.size * 0.02 + (1 - df) * 4,
+    soft: 0.8 + (1 - v) * 4.5 + c.size * 0.009 + (1 - df) * 3,
     core: 0.35,
     marks: 0.09 * v * df,
     rim: 0.05 * v * df,
@@ -1086,6 +1086,15 @@ function openDex() {
   openModal('dexModal');
 }
 
+const CROWN_ORDER: Crown[] = ['maxGold', 'maxSilver', 'minGold', 'minSilver'];
+function crownBadges(c?: Partial<Record<Crown, number>>) {
+  const got = CROWN_ORDER.filter((k) => c?.[k]);
+  if (!got.length) return '';
+  return `<div class="crowns">${got
+    .map((k) => `<span class="crown ${k.endsWith('Gold') ? 'gold' : 'silver'}">${CROWN_LABEL[k]}${(c![k] ?? 0) > 1 ? ` ×${c![k]}` : ''}</span>`)
+    .join('')}</div>`;
+}
+
 function renderDex() {
   const save = getSave();
   const list = $('dexList');
@@ -1099,8 +1108,9 @@ function renderDex() {
       el.innerHTML =
         `<div class="thumb">${e.shot ? `<img src="${e.shot}" alt="">` : ''}<span class="no">${no}</span></div>` +
         `<div class="name">${sp.name}</div>` +
-        `<div class="meta">最大推定体長 <b>${e.max.toFixed(1)}m</b>${e.maxUpdated ? '<span class="stamp">[ 最大 ]</span>' : ''}</div>` +
-        `<div class="meta">観測 ${e.count}回 ・ 最小 ${e.min.toFixed(1)}m</div>`;
+        `<div class="meta">最大 <b>${e.max.toFixed(1)}m</b> ・ 最小 <b>${e.min.toFixed(1)}m</b></div>` +
+        `<div class="meta">観測 ${e.count}回</div>` +
+        crownBadges(e.crowns);
     } else {
       el.innerHTML =
         `<div class="thumb"><span class="q">？？？</span><span class="no">${no}</span></div>` +
@@ -1184,7 +1194,8 @@ async function takePhoto() {
     const sp = subj.def;
     const area = areaOf(boat.x, boat.y);
     const depth = Math.round(depthAt(boat.x, boat.y));
-    const rec = record(sp.id, subj.size, () => {
+    const crown = crownOf(sp, subj.size);
+    const rec = record(sp.id, subj.size, crown, () => {
       const t = document.createElement('canvas');
       t.width = 480;
       t.height = 270;
@@ -1198,18 +1209,20 @@ async function takePhoto() {
     const date = new Date();
     const card = await buildCard({
       photo, species: sp, size: subj.size, area, depth, count: rec.entry.count, logNo: rec.logNo,
-      isNew: rec.isNew, isMax: rec.isMax, isMin: rec.isMin, note, date,
+      isNew: rec.isNew, isMax: rec.isMax, isMin: rec.isMin, crown, rare: subj.rare, note, date,
     });
     cardBlob = await new Promise<Blob | null>((r) => card.toBlob(r, 'image/jpeg', 0.92));
     if (cardUrl) URL.revokeObjectURL(cardUrl);
     cardUrl = cardBlob ? URL.createObjectURL(cardBlob) : card.toDataURL('image/jpeg', 0.92);
     cardName = `deepshadow_${pad(rec.logNo, 4)}_${sp.id}.jpg`;
-    shareText = `深海で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m（${area}／水深${depth}m）\n#DEEPSHADOW`;
+    const crownTxt = crown ? `【${CROWN_LABEL[crown]}】` : '';
+    shareText = `深海で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m${crownTxt}（${area}／水深${depth}m）\n#DEEPSHADOW`;
     $<HTMLImageElement>('cardImg').src = cardUrl;
     const lines = [`観測記録 #${pad(rec.logNo, 4)}`, `${sp.name} ／ 推定 ${subj.size.toFixed(1)}m`];
     if (rec.isNew) lines.push('図鑑に新しく登録されました。');
-    if (rec.isMax) lines.push('最大サイズを更新しました。');
-    if (rec.isMin) lines.push('最小サイズを更新しました。');
+    if (crown) lines.push(`${CROWN_LABEL[crown]}の個体です${rec.newCrown ? '（初獲得）' : ''}。`);
+    if (rec.isMax) lines.push('最大記録を更新しました。');
+    if (rec.isMin) lines.push('最小記録を更新しました。');
     $('cardMsg').textContent = lines.join('\n');
     $('shareBtn').hidden = !canShareFile();
     openModal('cardModal');
@@ -1517,6 +1530,11 @@ if (dbg && SPECIES.some((s) => s.id === dbg)) {
   const c = spawn(dbg, fwd(20).x, fwd(20).y, 'debug');
   c.emerge = 1;
   c.phase = 'swim';
+  if (q.has('size')) {
+    c.size = Number(q.get('size'));
+    c.seg = (c.size * c.def.chain) / (c.def.segs - 1);
+  }
+  if (q.has('rare')) c.rare = true;
   if (new URLSearchParams(location.search).has('light')) toggleLight();
   if (new URLSearchParams(location.search).has('move')) {
     stick.x = Math.cos(boat.heading);

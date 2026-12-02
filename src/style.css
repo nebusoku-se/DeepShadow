@@ -845,3 +845,82 @@ body.playing #hud {
   color: var(--dim);
   letter-spacing: 0.2em;
 }
+
+/* ---------- observation card modal ---------- */
+.card-sheet {
+  overflow: hidden;
+}
+.act-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.act.back {
+  color: #e8f1f4;
+  border-color: var(--line-strong);
+}
+@media (max-aspect-ratio: 1/1) {
+  .card-sheet {
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    max-height: 100%;
+    width: min(96vw, 560px);
+  }
+  #cardImg {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: calc(100dvh - 210px);
+    align-self: center;
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  .card-side {
+    width: 100%;
+    flex: 0 0 auto;
+    gap: 8px;
+  }
+  .card-msg {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .act-row {
+    flex-direction: row;
+  }
+  .act-row .act {
+    flex: 1;
+    padding: 9px 4px;
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+  .act.back {
+    padding: 11px;
+  }
+}
+
+/* ---------- crowns in the field guide ---------- */
+.crowns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.crown {
+  font-family: var(--jp);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+.crown::before {
+  content: '♛ ';
+}
+.crown.gold {
+  color: #e2b866;
+}
+.crown.silver {
+  color: #c9d5dc;
+}
