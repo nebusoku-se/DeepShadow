@@ -273,7 +273,7 @@ export class TitleScene {
       drawSilhouette(
         g,
         sh,
-        { rgb: '20,26,50', alpha: 0.64, soft: sh.size * 0.012, core: 0.3, marks: 0, rim: 0.04, markRgb: '120,140,170', lw: 1 / this.ppm },
+        { rgb: '20,26,50', alpha: 0.64, soft: 0, core: 0.3, marks: 0, rim: 0.04, markRgb: '120,140,170', lw: 1 / this.ppm },
         (inf) => sidePolys(sh, inf, down),
       );
       g.restore();

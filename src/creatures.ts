@@ -661,11 +661,18 @@ export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: Shad
   const shapeOf = polysFn ?? ((inf: number) => c.polys(inf));
   if (s.alpha <= 0.005) return;
   // each layer adds a little opacity; inner layers overlap more -> smooth falloff to the edge
-  const a = 1 - Math.pow(1 - s.alpha, 1 / LAYERS);
-  g.fillStyle = `rgba(${s.rgb},${a})`;
-  for (let k = LAYERS - 1; k >= 0; k--) {
-    tracePolys(g, shapeOf((s.soft * k) / (LAYERS - 1)));
+  if (s.soft <= 0.01) {
+    // crisp silhouette
+    tracePolys(g, shapeOf(0));
+    g.fillStyle = `rgba(${s.rgb},${s.alpha})`;
     g.fill();
+  } else {
+    const a = 1 - Math.pow(1 - s.alpha, 1 / LAYERS);
+    g.fillStyle = `rgba(${s.rgb},${a})`;
+    for (let k = LAYERS - 1; k >= 0; k--) {
+      tracePolys(g, shapeOf((s.soft * k) / (LAYERS - 1)));
+      g.fill();
+    }
   }
   // darker core along the backbone gives the body volume
   if (s.core > 0) {

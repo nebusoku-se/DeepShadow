@@ -104,7 +104,7 @@ const WANDER: { id: SpeciesId; areas: string[]; every: [number, number]; max: nu
   { id: 'whaleshark', areas: ['D2', 'D3'], every: [7, 13], max: 1 },
 ];
 const wanderT: Partial<Record<SpeciesId, number>> = {};
-const RARE_P = 0.08;
+const RARE_P = 0.1;
 let devRare = false;
 const RARE_MSG: Record<SpeciesId, string> = {
   ray: '— 影が、いくつも連なっている —',
@@ -278,6 +278,23 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   c.preroll(pre);
   creatures.push(c);
   if (rare) applyRare(c, p);
+  else if (id === 'ray' && trig === '徘徊' && Math.random() < 0.35) {
+    const n = 1 + Math.floor(Math.random() * 3);
+    const ch = Math.cos(c.heading);
+    const sh = Math.sin(c.heading);
+    for (let i = 0; i < n; i++) {
+      const back = rand(0.8, 3) * size;
+      const side = rand(-2, 2) * size;
+      const k = new Creature(def, rollSize(def), c.head.x - ch * back - sh * side, c.head.y - sh * back + ch * side, c.heading);
+      k.riseT = c.riseT + rand(0, 2);
+      k.life = c.life;
+      k.speed = c.speed;
+      k.t = c.t + rand(0.5, 3);
+      k.trigger = trig;
+      k.preroll(1);
+      creatures.push(k);
+    }
+  }
   return c;
 }
 
@@ -291,8 +308,8 @@ function applyRare(c: Creature, at: Vec) {
   const add = (size: number, back: number, side: number) => {
     const h = c.head;
     const k = new Creature(def, size, h.x - ch * back - sh * side, h.y - sh * back + ch * side, hd);
-    k.riseT = c.riseT;
-    k.life = c.life;
+    k.riseT = c.riseT + rand(0, 2.5);
+    k.life = c.life + rand(-2, 4);
     k.sinkT = c.sinkT;
     k.speed = c.speed;
     k.turnRate = c.turnRate;
@@ -305,23 +322,22 @@ function applyRare(c: Creature, at: Vec) {
   };
   switch (def.id) {
     case 'ray': {
-      const n = 3 + Math.floor(Math.random() * 4);
-      for (let i = 1; i < n; i++) {
-        const row = Math.ceil(i / 2);
-        add(rollSize(def), row * c.size * 0.9, (i % 2 ? 1 : -1) * row * c.size * 0.75);
-      }
+      // a great flock filling the sea
+      const n = 18 + Math.floor(Math.random() * 15);
+      for (let i = 1; i < n; i++) add(rollSize(def), rand(0.4, 6.5) * c.size, rand(-3.4, 3.4) * c.size);
       break;
     }
-    case 'squid':
-      add(rollSize(def), c.size * 0.6, c.size * 0.5);
-      add(rollSize(def), c.size * 0.9, -c.size * 0.45);
+    case 'squid': {
+      const n = 6 + Math.floor(Math.random() * 5);
+      for (let i = 1; i < n; i++) add(rollSize(def), rand(0.3, 3) * c.size * 0.5, rand(-1.6, 1.6) * c.size * 0.5);
       break;
+    }
     case 'plesio':
       add(rollSize(def), c.size * 0.3, c.size * 0.55);
       break;
     case 'hammer': {
-      const n = 3 + Math.floor(Math.random() * 3);
-      for (let i = 1; i < n; i++) add(rollSize(def), rand(0.4, 2) * c.size, rand(-1.2, 1.2) * c.size);
+      const n = 8 + Math.floor(Math.random() * 7);
+      for (let i = 1; i < n; i++) add(rollSize(def), rand(0.4, 4.5) * c.size, rand(-2.6, 2.6) * c.size);
       break;
     }
     case 'whaleshark':
@@ -340,6 +356,12 @@ function applyRare(c: Creature, at: Vec) {
     k.rare = true;
     creatures.push(k);
   }
+  // something big just happened: rings spread across the surface, bubbles boil up
+  const ctr = c.head;
+  for (let i = 0; i < 7; i++) addParticle('ripple', ctr.x + rand(-4, 4), ctr.y + rand(-4, 4), 4 + i * 0.7, 2 + i * 3);
+  bubbleBurst(ctr.x, ctr.y, 40, c.size * 0.8);
+  for (const k of extra) if (Math.random() < 0.35) bubbleBurst(k.head.x, k.head.y, 6, k.size * 0.5);
+  sound.swell();
   toast(RARE_MSG[def.id], 3.4);
 }
 
@@ -783,7 +805,7 @@ function drawCreature(c: Creature) {
   drawSilhouette(g, c, {
     rgb: '5,17,32',
     alpha: v * 0.78 * df,
-    soft: 0.8 + (1 - v) * 4.5 + c.size * 0.009 + (1 - df) * 3,
+    soft: 0,
     core: 0.35,
     marks: 0.09 * v * df,
     rim: 0.05 * v * df,
@@ -817,7 +839,7 @@ function drawCreature(c: Creature) {
     drawSilhouette(g, c, {
       rgb: '9,24,40',
       alpha: v * 0.55,
-      soft: 0.5,
+      soft: 0,
       core: 0.3,
       marks: 0.32 * v,
       markRgb: '205,222,226',
@@ -1834,8 +1856,10 @@ if (dbg && SPECIES.some((s) => s.id === dbg)) {
     zoom = zoomTarget;
   }
   const c = spawn(dbg, fwd(20).x, fwd(20).y, 'debug');
-  c.emerge = 1;
-  c.phase = 'swim';
+  for (const k of creatures) {
+    k.emerge = 1;
+    k.phase = 'swim';
+  }
   if (q.has('size')) {
     c.size = Number(q.get('size'));
     c.seg = (c.size * c.def.chain) / (c.def.segs - 1);
