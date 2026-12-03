@@ -30,13 +30,24 @@ const fmtDate = (d: Date) => `${d.getFullYear()}.${pad(d.getMonth() + 1, 2)}.${p
 const fmtTime = (d: Date) => `${pad(d.getHours(), 2)}:${pad(d.getMinutes(), 2)}:${pad(d.getSeconds(), 2)}`;
 export const GAME_TAGLINE = '巨大海洋生物探索ゲーム';
 
-async function fontsReady(text: string) {
+/** dev timing of the last card build (ms) */
+export const cardTimings = { fonts: 0, draw: 0 };
+
+/** every fixed string the card draws, so its glyphs can be fetched ahead of time */
+const CARD_STATIC = `DEEP SHADOW 観測記録 #0123456789 海洋観測報告書 分類 推定体長 観測海域 観測数 所見 回目 水深 最大最小記録更新 初記録 金冠銀冠 サイズ比較 SIZE CLASS LENGTH AREA COUNT NOTES SHIP TARGET REC RARE m.:/()[]「」`;
+
+/** fetch the card's font glyphs in the background (call once the game is running) */
+export function warmCardFonts(extra: string) {
+  void fontsReady(`${CARD_STATIC} ${extra}`, 8000);
+}
+
+async function fontsReady(text: string, wait = 1500) {
   if (!document.fonts) return;
   const specs = [`400 30px ${JP}`, `500 30px ${JP}`, `700 30px ${JP}`, `900 30px ${JP}`, `400 30px ${MONO}`, `700 30px ${MONO}`];
   try {
     await Promise.race([
       Promise.all(specs.map((s) => document.fonts.load(s, text))),
-      new Promise((r) => setTimeout(r, 2500)),
+      new Promise((r) => setTimeout(r, wait)),
     ]);
   } catch {
     /* fall back to system fonts */
@@ -111,10 +122,11 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   const sizeStr = info.size.toFixed(1);
   const footer = `${GAME_TAGLINE}「DEEP SHADOW」`;
   const site = (location.host + location.pathname).replace(/\/(index\.html)?$/, '');
-  await fontsReady(
-    `DEEP SHADOW 観測記録 #0123456789 海洋観測報告書 分類 推定体長 観測海域 観測数 所見 回目 水深 最大最小記録更新 初記録 金冠銀冠 サイズ比較 SIZE CLASS LENGTH AREA COUNT NOTES SHIP TARGET REC RARE ${sp.name} ${info.note} ${footer} ${site} m.:/()[]「」`,
-  );
+  const tf0 = performance.now();
+  await fontsReady(`${CARD_STATIC} ${sp.name} ${info.note} ${footer} ${site}`);
 
+  cardTimings.fonts = performance.now() - tf0;
+  const td0 = performance.now();
   const C = document.createElement('canvas');
   C.width = CW;
   C.height = CH;
@@ -421,5 +433,6 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   g.fillStyle = '#7f9aab';
   g.fillText(site, CW - 64, fy + 44);
 
+  cardTimings.draw = performance.now() - td0;
   return C;
 }

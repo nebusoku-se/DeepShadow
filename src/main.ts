@@ -7,7 +7,7 @@ import { depthAt, zoneOf, makeSeaTexture, makeChart, TEXN, LM, LANDMARKS, PILLAR
 import { SPECIES, Creature, specById, drawSilhouette, rollSize, crownOf, CROWN_LABEL, type SpeciesId, type Crown } from './creatures';
 import { Sound } from './audio';
 import { getSave, record, resetSave, foundCount } from './store';
-import { buildCard } from './card';
+import { buildCard, cardTimings, warmCardFonts, GAME_TAGLINE } from './card';
 import { drawBoat } from './boat';
 import { TitleScene } from './title';
 import { Gulls, SmallFish, Drift } from './ambient';
@@ -242,6 +242,14 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
       break;
     }
     case 'shark': {
+      if (rare) {
+        // rises out of the middle of its own blood stain, in view of the boat
+        const at = trig === '徘徊' ? fwd(rand(25, 40), rand(-25, 25)) : p;
+        c = new Creature(def, size, at.x, at.y, rand(0, TAU));
+        c.riseT = 5;
+        c.life = 24;
+        break;
+      }
       if (trig === '徘徊') {
         c = crossing();
         break;
@@ -340,7 +348,7 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   const pre = id === 'serpent' ? 3 : 1.5;
   c.preroll(pre);
   creatures.push(c);
-  if (rare) applyRare(c, p);
+  if (rare) applyRare(c);
   else if (id === 'ray' && trig === '徘徊' && Math.random() < 0.35) {
     const n = 1 + Math.floor(Math.random() * 3);
     const ch = Math.cos(c.heading);
@@ -362,7 +370,7 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
 }
 
 /** rare appearance patterns: groups, giants, glow, a blood stain... */
-function applyRare(c: Creature, at: Vec) {
+function applyRare(c: Creature) {
   const def = c.def;
   const extra: Creature[] = [];
   const hd = c.heading;
@@ -407,7 +415,11 @@ function applyRare(c: Creature, at: Vec) {
       add(Math.round(c.size * rand(0.35, 0.5) * 10) / 10, c.size * 0.25, c.size * 0.42);
       break;
     case 'shark':
-      for (let i = 0; i < 9; i++) addParticle('blood', at.x + rand(-6, 6), at.y + rand(-6, 6), rand(18, 28), rand(2, 4));
+      // the stain spreads around the shark's body as it surfaces
+      for (let i = 0; i < 9; i++) {
+        const q = c.pts[Math.floor(Math.random() * c.pts.length)];
+        addParticle('blood', q.x + rand(-4, 4), q.y + rand(-4, 4), rand(18, 28), rand(2.5, 4.5));
+      }
       break;
     case 'serpent':
       c.glow = true;
@@ -1653,13 +1665,26 @@ async function takePhoto() {
   fl.classList.remove('on');
   void fl.offsetWidth;
   fl.classList.add('on');
+  const T0 = performance.now();
   try {
     const subj = subjectInView();
     const photo = capturePhoto();
+    const T1 = performance.now();
     if (!subj) {
       toast('— 観測対象なし —\n生物の影が画面内に写っていません', 2.6);
       return;
     }
+    // open the result sheet right away ("developing..."); the open modal also pauses the game loop
+    const holder = $('cardImg');
+    const ph = document.createElement('div');
+    ph.id = 'cardImg';
+    ph.className = 'developing';
+    holder.replaceWith(ph);
+    $('cardMsg').textContent = '現像中…';
+    setCardActions(false);
+    openModal('cardModal');
+    // give the browser a moment to paint the sheet before the heavy work
+    await new Promise((r) => setTimeout(r, 30));
     const sp = subj.def;
     const area = areaOf(boat.x, boat.y);
     const depth = Math.round(depthAt(boat.x, boat.y));
@@ -1672,6 +1697,7 @@ async function takePhoto() {
       return t.toDataURL('image/jpeg', 0.72);
     });
     updateDexCount();
+    const T2 = performance.now();
     const zone = depth < 70 ? 'の浅瀬' : depth < 450 ? 'の外洋域' : 'の深部';
     const exit = subj.phase === 'sink' ? '深部へ潜行' : pick(['静かに通過', '深部へ潜行', '観測範囲外へ離脱']);
     const note = `${area}海域${zone}にて未確認個体を視認。${sp.reaction}を確認後、${exit}。`;
@@ -1680,24 +1706,41 @@ async function takePhoto() {
       photo, species: sp, size: subj.size, area, depth, count: rec.entry.count, logNo: rec.logNo,
       isNew: rec.isNew, isMax: rec.isMax, isMin: rec.isMin, crown, rare: subj.rare, note, date,
     });
-    cardBlob = await new Promise<Blob | null>((r) => card.toBlob(r, 'image/jpeg', 0.92));
+    const T3 = performance.now();
+    // show the canvas itself; JPEG encoding happens afterwards for share / save
+    card.id = 'cardImg';
+    card.setAttribute('role', 'img');
+    card.setAttribute('aria-label', '観測記録カード');
+    $('cardImg').replaceWith(card);
+    if (import.meta.env.DEV)
+      console.info(`PHOTO capture ${(T1 - T0).toFixed(0)}ms record ${(T2 - T1).toFixed(0)}ms fonts ${cardTimings.fonts.toFixed(0)}ms draw ${cardTimings.draw.toFixed(0)}ms card ${(T3 - T2).toFixed(0)}ms shown ${(performance.now() - T0).toFixed(0)}ms`);
+    cardBlob = null;
     if (cardUrl) URL.revokeObjectURL(cardUrl);
-    cardUrl = cardBlob ? URL.createObjectURL(cardBlob) : card.toDataURL('image/jpeg', 0.92);
+    cardUrl = '';
     cardName = `deepshadow_${pad(rec.logNo, 4)}_${sp.id}.jpg`;
+    cardBlobP = new Promise<Blob | null>((r) => card.toBlob(r, 'image/jpeg', 0.92)).then((b) => {
+      cardBlob = b;
+      cardUrl = b ? URL.createObjectURL(b) : card.toDataURL('image/jpeg', 0.92);
+      $('shareBtn').hidden = !canShareFile();
+      setCardActions(true);
+      return b;
+    });
     const crownTxt = crown ? `【${CROWN_LABEL[crown]}】` : '';
     shareText = `${zoneOf(depth)}で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m${crownTxt}（${area}／水深${depth}m）\n#DEEPSHADOW`;
-    $<HTMLImageElement>('cardImg').src = cardUrl;
     const lines = [`観測記録 #${pad(rec.logNo, 4)}`, `${sp.name} ／ 推定 ${subj.size.toFixed(1)}m`];
     if (rec.isNew) lines.push('図鑑に新しく登録されました。');
     if (crown) lines.push(`${CROWN_LABEL[crown]}の個体です${rec.newCrown ? '（初獲得）' : ''}。`);
     if (rec.isMax) lines.push('最大記録を更新しました。');
     if (rec.isMin) lines.push('最小記録を更新しました。');
     $('cardMsg').textContent = lines.join('\n');
-    $('shareBtn').hidden = !canShareFile();
-    openModal('cardModal');
   } finally {
     shooting = false;
   }
+}
+
+let cardBlobP: Promise<Blob | null> | null = null;
+function setCardActions(on: boolean) {
+  for (const id of ['shareBtn', 'saveBtn']) ($(id) as HTMLButtonElement).disabled = !on;
 }
 
 function cardFile() {
@@ -1708,6 +1751,7 @@ function canShareFile() {
   return !!(f && navigator.canShare && navigator.canShare({ files: [f] }));
 }
 $('shareBtn').addEventListener('click', async () => {
+  if (!cardBlob && cardBlobP) await cardBlobP;
   const f = cardFile();
   if (!f) return;
   try {
@@ -1716,7 +1760,8 @@ $('shareBtn').addEventListener('click', async () => {
     /* user cancelled */
   }
 });
-$('saveBtn').addEventListener('click', () => {
+$('saveBtn').addEventListener('click', async () => {
+  if (!cardUrl && cardBlobP) await cardBlobP;
   if (!cardUrl) return;
   const a = document.createElement('a');
   a.href = cardUrl;
@@ -1941,6 +1986,16 @@ function startGame(withSound = true) {
   refreshDexBadge();
   setZoom(0.5);
   zoom = 0.5;
+  window.setTimeout(
+    () =>
+      warmCardFonts(
+        SPECIES.map((s) => s.name + s.reaction).join('') +
+          Object.values(CROWN_LABEL).join('') +
+          'ABCD1234の浅瀬の外洋域の深部海域にて未確認個体を視認。を確認後、静かに通過深部へ潜行観測範囲外へ離脱' +
+          GAME_TAGLINE,
+      ),
+    2500,
+  );
   if (introOff) afterIntro();
   else {
     introPhase = 'wait';

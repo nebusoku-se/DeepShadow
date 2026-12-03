@@ -946,3 +946,37 @@ body.playing #hud {
   height: 1.25em;
   flex: none;
 }
+
+/* card is being developed */
+#cardImg.developing {
+  display: grid;
+  place-items: center;
+}
+#cardImg.developing::after {
+  content: '現像中…';
+  font-family: var(--jp);
+  font-size: 14px;
+  letter-spacing: 0.3em;
+  color: rgba(200, 225, 235, 0.7);
+  animation: develop 1.2s ease-in-out infinite alternate;
+}
+@keyframes develop {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.act:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (max-aspect-ratio: 1/1) {
+  #cardImg.developing {
+    width: min(88vw, 420px);
+    height: auto;
+    aspect-ratio: 3 / 4;
+    max-height: calc(100dvh - 210px);
+  }
+}
