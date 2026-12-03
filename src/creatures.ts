@@ -1330,8 +1330,9 @@ function scratch(w: number, h: number) {
 }
 
 /** head-to-tail linear fill so the tail softly recedes into deeper water */
-function baseFill(g: CanvasRenderingContext2D, c: Creature, rgb: string, alpha: number, depthFade?: boolean): string | CanvasGradient {
-  if (!depthFade || c.def.id === 'school' || c.pts.length < 4) return `rgba(${rgb},${alpha})`;
+function baseFill(g: CanvasRenderingContext2D, c: Creature, rgb: string, alpha: number, depthFade?: boolean, lw = 0): string | CanvasGradient {
+  // small on screen (< ~90px long): a flat fill looks the same and skips building a gradient
+  if (!depthFade || c.def.id === 'school' || c.pts.length < 4 || (lw > 0 && c.size / lw < 90)) return `rgba(${rgb},${alpha})`;
   const h = c.head;
   const tl = c.tail;
   const grad = g.createLinearGradient(h.x, h.y, tl.x, tl.y);
@@ -1495,7 +1496,7 @@ export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: Shad
 
   if (s.soft <= 0.01) {
     tracePolys(g, shapeOf(0));
-    g.fillStyle = baseFill(g, c, s.rgb, s.alpha, s.depthFade);
+    g.fillStyle = baseFill(g, c, s.rgb, s.alpha, s.depthFade, s.lw);
     g.fill();
   } else {
     // stacked thin layers -> smooth falloff to the edge (no ctx.filter)

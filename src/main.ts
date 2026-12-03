@@ -29,6 +29,20 @@ let costEma = 0;
 let vignette: HTMLCanvasElement | null = null;
 
 const seaTex = makeSeaTexture();
+
+/** soft radial blob baked once and stamped with drawImage (no per-frame gradients) */
+function radialSprite(stops: [number, string][]): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  const rg = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [o, col] of stops) rg.addColorStop(o, col);
+  x.fillStyle = rg;
+  x.fillRect(0, 0, 64, 64);
+  return c;
+}
+const GLOW_SPRITE = radialSprite([[0, 'rgba(150,235,255,0.34)'], [1, 'rgba(120,220,255,0)']]);
+const BLOOD_SPRITE = radialSprite([[0, 'rgba(165,22,26,0.55)'], [0.7, 'rgba(130,14,20,0.33)'], [1, 'rgba(80,8,14,0)']]);
 const chart = makeChart(480);
 
 
@@ -189,8 +203,8 @@ function toast(msg: string, dur = 2.8) {
   toastTimer = window.setTimeout(() => el.classList.remove('show'), dur * 1000);
 }
 
+const MAX_PARTS = 900;
 function addParticle(kind: PKind, x: number, y: number, max: number, r = 0, vx = 0, vy = 0) {
-  if (parts.length > 900) parts.shift();
   parts.push({ x, y, vx, vy, life: 0, max, r, kind });
 }
 function bubbleBurst(x: number, y: number, n: number, spread: number) {
@@ -756,18 +770,20 @@ function update(dt: number) {
   sound.setEngine(Math.abs(boat.speed) / MAX_SPEED);
 
   // ---- particles
-  for (let i = parts.length - 1; i >= 0; i--) {
+  // in-place compaction keeps draw order and is O(n); the oldest are dropped past the cap
+  const drop = Math.max(0, parts.length - MAX_PARTS);
+  let alive = 0;
+  for (let i = drop; i < parts.length; i++) {
     const p = parts[i];
     p.life += dt;
-    if (p.life >= p.max) {
-      parts.splice(i, 1);
-      continue;
-    }
+    if (p.life >= p.max) continue;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.vx *= 1 - dt * 0.6;
     p.vy *= 1 - dt * 0.6;
+    parts[alive++] = p;
   }
+  parts.length = alive;
   for (let i = sonars.length - 1; i >= 0; i--) {
     sonars[i].t += dt;
     if (sonars[i].t > 3.8) sonars.splice(i, 1);
@@ -957,15 +973,12 @@ function drawCreature(c: Creature) {
     const pts: Vec[] = [];
     if (c.def.id === 'octopus') for (const a of c.arms) for (let j = 4; j < a.length; j += 2) pts.push(a[j]);
     else for (let i = 2; i < 60; i += 2) for (const s of [-0.55, 0.55]) pts.push(c.bodyPoint(i / 63, s));
+    const r = Math.max(0.9, c.size * 0.006);
     pts.forEach((pt, i) => {
-      const a = v * (0.18 + 0.16 * Math.sin(time * 2.2 + i * 0.7));
-      const r = Math.max(0.9, c.size * 0.006);
-      const rg = g.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, r);
-      rg.addColorStop(0, `rgba(150,235,255,${a})`);
-      rg.addColorStop(1, 'rgba(120,220,255,0)');
-      g.fillStyle = rg;
-      g.fillRect(pt.x - r, pt.y - r, r * 2, r * 2);
+      g.globalAlpha = Math.min(1, v * (0.18 + 0.16 * Math.sin(time * 2.2 + i * 0.7)) / 0.34);
+      g.drawImage(GLOW_SPRITE, pt.x - r, pt.y - r, r * 2, r * 2);
     });
+    g.globalAlpha = 1;
     g.restore();
   }
   // under the searchlight the body, fins and markings come out warmly
@@ -991,6 +1004,8 @@ function drawCreature(c: Creature) {
   }
 }
 
+/** quantised alpha buckets so many small marks share a single path / draw call */
+const BUCKETS = 5;
 function drawWaves(cx: number, cy: number, hw: number, hh: number) {
   const C = 12.5;
   const N = WORLD / C;
@@ -999,9 +1014,9 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
   const x1 = Math.ceil((cx + hw - drift) / C) + 1;
   const y0 = Math.floor((cy - hh) / C) - 1;
   const y1 = Math.ceil((cy + hh) / C) + 1;
-  g.lineWidth = 0.16;
-  g.lineCap = 'round';
-  g.strokeStyle = '#d4eef6';
+  const amp = 0.35 + storm * 0.5;
+  const spd = 1.5 + storm * 2;
+  const paths: Path2D[] = Array.from({ length: BUCKETS }, () => new Path2D());
   for (let i = x0; i <= x1; i++) {
     for (let j = y0; j <= y1; j++) {
       const hi = ((i % N) + N) % N;
@@ -1011,17 +1026,23 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
       const x = i * C + hash2(hi + 101, hj) * C + drift;
       const y = j * C + hash2(hi, hj + 57) * C;
       const len = 3 + h * 14;
-      g.globalAlpha = (0.04 + 0.09 * (0.5 + 0.5 * Math.sin(time * 0.7 + h * 40))) * (1 + storm * 1.6);
-      g.beginPath();
+      const flick = 0.5 + 0.5 * Math.sin(time * 0.7 + h * 40);
+      const path = paths[Math.min(BUCKETS - 1, Math.floor(flick * BUCKETS))];
       for (let k = 0; k <= 10; k++) {
         const u = k / 10;
         const px = x + (u - 0.5) * len;
-        const py = y + Math.sin(u * TAU * 1.2 + time * (1.5 + storm * 2) + h * 9) * (0.35 + storm * 0.5) * Math.sin(u * Math.PI);
-        if (k) g.lineTo(px, py);
-        else g.moveTo(px, py);
+        const py = y + Math.sin(u * TAU * 1.2 + time * spd + h * 9) * amp * Math.sin(u * Math.PI);
+        if (k) path.lineTo(px, py);
+        else path.moveTo(px, py);
       }
-      g.stroke();
     }
+  }
+  g.lineWidth = 0.16;
+  g.lineCap = 'round';
+  g.strokeStyle = '#d4eef6';
+  for (let k = 0; k < BUCKETS; k++) {
+    g.globalAlpha = (0.04 + 0.09 * ((k + 0.5) / BUCKETS)) * (1 + storm * 1.6);
+    g.stroke(paths[k]);
   }
   // drifting plankton specks
   const M = 110;
@@ -1030,7 +1051,7 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
   const px1 = Math.ceil((cx + hw) / P) + 1;
   const py0 = Math.floor((cy - hh) / P) - 1;
   const py1 = Math.ceil((cy + hh) / P) + 1;
-  g.fillStyle = '#bfe4ee';
+  const specks: Path2D[] = Array.from({ length: BUCKETS }, () => new Path2D());
   for (let i = px0; i <= px1; i++) {
     for (let j = py0; j <= py1; j++) {
       const hi = ((i % M) + M) % M;
@@ -1039,14 +1060,17 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
       if (h > 0.55) continue;
       const x = i * P + hash2(hi, hj + 11) * P + Math.sin(time * 0.3 + h * 30) * 0.8;
       const y = j * P + hash2(hi + 13, hj) * P + Math.cos(time * 0.25 + h * 20) * 0.8;
-      g.globalAlpha = 0.08 + 0.14 * h;
-      const s = 0.12 + h * 0.18;
-      g.fillRect(x, y, s, s);
+      const sz = 0.12 + h * 0.18;
+      specks[Math.min(BUCKETS - 1, Math.floor((h / 0.55) * BUCKETS))].rect(x, y, sz, sz);
     }
+  }
+  g.fillStyle = '#bfe4ee';
+  for (let k = 0; k < BUCKETS; k++) {
+    g.globalAlpha = 0.08 + 0.14 * 0.55 * ((k + 0.5) / BUCKETS);
+    g.fill(specks[k]);
   }
   g.globalAlpha = 1;
 }
-
 function drawWhirls() {
   for (const w of WHIRLS) {
     if (w.s < 0.02) continue;
@@ -1182,15 +1206,9 @@ function drawParticles() {
       g.stroke();
     } else if (p.kind === 'blood') {
       const r = p.r * (1 + u * 3);
-      const a = Math.min(1, u * 8) * (1 - u) * 0.55;
-      const rg = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, r);
-      rg.addColorStop(0, `rgba(165,22,26,${a})`);
-      rg.addColorStop(0.7, `rgba(130,14,20,${a * 0.6})`);
-      rg.addColorStop(1, 'rgba(80,8,14,0)');
-      g.fillStyle = rg;
-      g.beginPath();
-      g.arc(q.x, q.y, r, 0, TAU);
-      g.fill();
+      g.globalAlpha = Math.min(1, u * 8) * (1 - u);
+      g.drawImage(BLOOD_SPRITE, q.x - r, q.y - r, r * 2, r * 2);
+      g.globalAlpha = 1;
     } else if (p.kind === 'bait') {
       g.fillStyle = `rgba(236,214,160,${(1 - u) * 0.85})`;
       g.fillRect(q.x - p.r / 2, q.y - p.r / 2, p.r, p.r);
@@ -1206,26 +1224,35 @@ function drawWake() {
     [1.4, 1.1, 0.5, 0.45],
     [2.2, 5, 0.12, 0.3],
   ];
+  const AGE_BUCKETS = 6;
+  const LIFE = 3.6;
   for (const [base, spread, alpha, lw] of layers) {
+    const paths: Path2D[] = Array.from({ length: AGE_BUCKETS }, () => new Path2D());
+    const fades = new Array(AGE_BUCKETS).fill(0);
     for (const side of [-1, 1]) {
       for (let i = 1; i < wake.length; i++) {
         const a = wake[i - 1];
         const b = wake[i];
         const age = time - b.t;
-        const fade = Math.pow(1 - age / 3.6, 1.6) * Math.min(1, b.s / 8);
+        const fade = Math.pow(1 - age / LIFE, 1.6) * Math.min(1, b.s / 8);
         if (fade <= 0.01) continue;
         const la = side * (base + (time - a.t) * spread) + Math.sin(a.t * 9) * 0.12;
         const lb = side * (base + age * spread) + Math.sin(b.t * 9) * 0.12;
         const pa = rel(a.x - Math.sin(a.a) * la, a.y + Math.cos(a.a) * la);
         const pb = rel(b.x - Math.sin(b.a) * lb, b.y + Math.cos(b.a) * lb);
         if (Math.abs(pa.x - pb.x) > 20 || Math.abs(pa.y - pb.y) > 20) continue;
-        g.strokeStyle = `rgba(235,248,252,${alpha * fade})`;
-        g.lineWidth = lw + age * 0.25;
-        g.beginPath();
-        g.moveTo(pa.x, pa.y);
-        g.lineTo(pb.x, pb.y);
-        g.stroke();
+        const k = Math.min(AGE_BUCKETS - 1, Math.floor((age / LIFE) * AGE_BUCKETS));
+        paths[k].moveTo(pa.x, pa.y);
+        paths[k].lineTo(pb.x, pb.y);
+        fades[k] = Math.max(fades[k], fade);
       }
+    }
+    for (let k = 0; k < AGE_BUCKETS; k++) {
+      if (fades[k] <= 0) continue;
+      const age = ((k + 0.5) / AGE_BUCKETS) * LIFE;
+      g.strokeStyle = `rgba(235,248,252,${alpha * fades[k]})`;
+      g.lineWidth = lw + age * 0.25;
+      g.stroke(paths[k]);
     }
   }
 }
