@@ -214,7 +214,7 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   let size = rollSize(def);
   // B: whales answering in shallow water are the smaller ones
   if (id === 'whale' && !rare && depthAt(px, py) < 70) size = Math.round((def.min + (size - def.min) * 0.4) * 10) / 10;
-  if (rare && id === 'whale') size = Math.round(def.max * rand(2.2, 3.2) * 10) / 10;
+  if (rare && id === 'whale') size = Math.round(rand(450, 750) * 10) / 10; // as big as the opening whale, or bigger
   if (rare && id === 'school') size = Math.round(size * 1.8 * 10) / 10;
   const p = rel(px, py);
   const side = Math.random() < 0.5 ? 1 : -1;
@@ -261,9 +261,9 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
       if (rare) {
         // the giant rises right beneath the boat and takes half a minute to pass
         hd = boat.heading + (side * Math.PI) / 2 + rand(-0.2, 0.2);
-        // the boat starts above the front third of the body; the middle passes under it ~15s later
-        hx = boat.x + Math.cos(hd) * size * 0.15;
-        hy = boat.y + Math.sin(hd) * size * 0.15;
+        // like the opening scene: the middle of the body lies right under the boat
+        hx = boat.x + Math.cos(hd) * size * 0.4;
+        hy = boat.y + Math.sin(hd) * size * 0.4;
         c = new Creature(def, size, hx, hy, hd);
         c.speed = 3;
         c.riseT = 8;
@@ -650,7 +650,7 @@ function update(dt: number) {
     c.update(dt);
     const dh = dist(c.head.x, c.head.y);
     const dtl = dist(c.tail.x, c.tail.y);
-    if (c.phase === 'dead' || (Math.min(dh, dtl) > 280 && c.age > 6)) {
+    if (c.phase === 'dead' || (Math.min(dh, dtl) > 280 + c.size * 0.6 && c.age > 6)) {
       creatures.splice(i, 1);
       continue;
     }
