@@ -13,7 +13,7 @@ export interface DexEntry {
   maxUpdated: boolean; // last observation set a new max
   crowns?: Partial<Record<Crown, number>>; // crown -> how many times earned
 }
-export type Flag = 'tutorial' | 'dexSeen';
+export type Flag = 'tutorial' | 'dexSeen' | 'intro'; // intro = the opening scene has been watched once
 interface RareStat {
   n: number; // encounters so far
   seen: boolean; // a rare pattern has appeared

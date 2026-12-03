@@ -5,6 +5,10 @@ export class Sound {
   ctx: AC | null = null;
   private master!: GainNode;
   private verb!: GainNode;
+  /** long, deep echo for creature voices */
+  private hall!: GainNode;
+  /** ambient bed (waves): ducked while a creature calls */
+  private amb!: GainNode;
   private noise!: AudioBuffer;
   private engineG!: GainNode;
   private engineO!: OscillatorNode;
@@ -23,7 +27,11 @@ export class Sound {
     this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.9;
-    this.master.connect(ctx.destination);
+    // master -> compressor -> speakers (keeps the louder calls from clipping)
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 4;
+    this.master.connect(comp).connect(ctx.destination);
 
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -46,6 +54,28 @@ export class Sound {
     lp.connect(this.master);
 
     // ocean bed: low-passed noise breathing slowly
+    // big-space echo for the creature voices: two long, dark feedback taps
+    this.hall = ctx.createGain();
+    for (const [dt, fbk] of [
+      [0.57, 0.55],
+      [0.83, 0.45],
+    ]) {
+      const d = ctx.createDelay(2);
+      d.delayTime.value = dt;
+      const fg = ctx.createGain();
+      fg.gain.value = fbk;
+      const hl = ctx.createBiquadFilter();
+      hl.type = 'lowpass';
+      hl.frequency.value = 650;
+      this.hall.connect(d);
+      d.connect(hl);
+      hl.connect(fg);
+      fg.connect(d);
+      hl.connect(this.master);
+    }
+
+    this.amb = ctx.createGain();
+    this.amb.connect(this.master);
     this.oceanLayer(420, 'lowpass', 0.2, 0.07, 0.09);
     this.oceanLayer(1800, 'bandpass', 0.025, 0.13, 0.018);
 
@@ -110,7 +140,7 @@ export class Sound {
     const lg = ctx.createGain();
     lg.gain.value = depth;
     lfo.connect(lg).connect(gn.gain);
-    src.connect(f).connect(gn).connect(this.master);
+    src.connect(f).connect(gn).connect(this.amb);
     src.start();
     lfo.start();
   }
@@ -134,6 +164,15 @@ export class Sound {
     const now = this.ctx.currentTime;
     this.engineG.gain.setTargetAtTime(v * 0.06, now, 0.25);
     this.engineO.frequency.setTargetAtTime(36 + v * 32, now, 0.3);
+  }
+
+  /** pull the wave bed down while something calls, then let it come back */
+  duck(sec: number) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.amb.gain.cancelScheduledValues(now);
+    this.amb.gain.setTargetAtTime(0.3, now, 0.4);
+    this.amb.gain.setTargetAtTime(1, now + sec, 1.2);
   }
 
   setRain(v: number) {
@@ -277,17 +316,24 @@ export class Sound {
       o.connect(f).connect(gn);
       gn.connect(this.master);
       gn.connect(this.verb);
+      const send = ctx.createGain();
+      send.gain.value = 0.9;
+      gn.connect(send).connect(this.hall);
       o.start(at);
       lfo.start(at);
       o.stop(at + dur + 0.1);
       lfo.stop(at + dur + 0.1);
     };
     if (kind === 'whale') {
-      voice(210, 120, 3.2, 'sine', 0.16, 6, 1200);
-      voice(105, 70, 3.4, 'triangle', 0.08, 3, 600, t + 0.2);
+      // a two-phrase song: a long falling moan, then a rising answer
+      voice(210, 120, 3.4, 'sine', 0.38, 6, 1400);
+      voice(105, 70, 3.6, 'triangle', 0.22, 3, 700, t + 0.2);
+      voice(140, 185, 2.4, 'sine', 0.26, 5, 1200, t + 3.0);
+      this.duck(6.5);
     } else if (kind === 'deep') {
-      voice(62, 44, 4.5, 'sawtooth', 0.22, 1.5, 220);
-      voice(41, 36, 5, 'sine', 0.3, 0.5, 200, t + 0.4);
+      voice(62, 44, 4.8, 'sawtooth', 0.42, 1.5, 260);
+      voice(41, 36, 5.2, 'sine', 0.55, 0.5, 220, t + 0.4);
+      this.duck(6);
     } else {
       voice(330, 250, 2.6, 'sine', 0.08, 9, 1400);
       voice(415, 290, 2.8, 'sine', 0.06, 7, 1400, t + 0.6);

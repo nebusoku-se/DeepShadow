@@ -1298,10 +1298,12 @@ function updateDexCount() {
 // ===========================================================================
 // modals
 // ===========================================================================
+let modalOpenedAt = 0;
 function openModal(id: string) {
   closeModal();
   modal = $(id);
   modal.hidden = false;
+  modalOpenedAt = performance.now();
   keys.clear();
   releaseStick();
 }
@@ -1313,7 +1315,8 @@ function closeModal() {
 document.querySelectorAll<HTMLElement>('[data-close]').forEach((b) => b.addEventListener('click', closeModal));
 document.querySelectorAll<HTMLElement>('.modal').forEach((m) =>
   m.addEventListener('click', (e) => {
-    if (e.target === m) closeModal();
+    // the tap that opened a sheet (e.g. CAMERA) must not also close it via the backdrop
+    if (e.target === m && performance.now() - modalOpenedAt > 500) closeModal();
   }),
 );
 
@@ -1683,7 +1686,8 @@ function startGame(withSound = true) {
 /** opening: bubbles boil up around the boat, then the colossal shadow rises */
 function startIntro() {
   if (introPhase !== 'wait') return;
-  $('skipHint').hidden = false;
+  // the opening can only be skipped once it has been seen in full
+  $('skipHint').hidden = !flag('intro');
   introPhase = 'bubbles';
   introAt = time;
   sound.swell();
@@ -1737,6 +1741,7 @@ function spawnIntroWhale() {
 
 /** skip the opening: the whale sinks away quickly */
 function skipIntro() {
+  if (!flag('intro')) return;
   if (introPhase === 'bubbles' || introPhase === 'wait') {
     afterIntro();
   } else if (introPhase === 'whale' && intro && intro.phase !== 'sink') {
@@ -1749,6 +1754,7 @@ function skipIntro() {
 function afterIntro() {
   intro = null;
   introPhase = 'none';
+  setFlag('intro');
   $('skipHint').hidden = true;
   setZoom(1);
   later(0.6, () => toast('まずは浅瀬を進んでみよう。\n水面下に影が見えたら、CAMERAで撮影。', 4.5));
