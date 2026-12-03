@@ -447,7 +447,8 @@ function applyRare(c: Creature) {
       // the stain spreads around the shark's body as it surfaces
       for (let i = 0; i < 9; i++) {
         const q = c.pts[Math.floor(Math.random() * c.pts.length)];
-        addParticle('blood', q.x + rand(-4, 4), q.y + rand(-4, 4), rand(18, 28), rand(2.5, 4.5));
+        const k = Math.max(1, c.size / 22); // the stain grows with the shark
+        addParticle('blood', q.x + rand(-4, 4) * k, q.y + rand(-4, 4) * k, rand(18, 28), rand(2.5, 4.5) * k);
       }
       break;
     case 'serpent':
