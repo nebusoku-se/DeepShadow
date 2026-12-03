@@ -1367,10 +1367,17 @@ function capturePhoto(): HTMLCanvasElement {
   return out;
 }
 
+/**
+ * Which creature a photo records when several are in frame. Priority:
+ *   1. caught in the searchlight  2. rare individual  3. at the centre of the frame
+ * and within the same tier, the one best framed (share in frame × clarity × size).
+ */
 function subjectInView(): Creature | null {
   const hw = W / 2 / PPM;
   const hh = H / 2 / PPM;
+  const CENTRE = 0.3; // central 30% of the frame on each axis
   let best: Creature | null = null;
+  let bestTier = -1;
   let bestScore = 0;
   for (const c of creatures) {
     if (c.vis < 0.28 || c.decor) continue;
@@ -1381,8 +1388,20 @@ function subjectInView(): Creature | null {
       if (Math.abs(dx) < hw * 0.95 && Math.abs(dy) < hh * 0.95) inside++;
     }
     if (!inside) continue;
+    // sample the whole body (not just the spine) so big flanks count too
+    let lit = false;
+    let centred = false;
+    for (let i = 0; i <= 24 && !(lit && centred); i++) {
+      for (const s of [-0.45, 0, 0.45]) {
+        const p = c.bodyPoint(i / 24, s);
+        if (light && !lit && inCone(p.x, p.y, LIGHT_RANGE, LIGHT_HALF)) lit = true;
+        if (!centred && Math.abs(wrapDelta(p.x - boat.x)) < hw * CENTRE && Math.abs(wrapDelta(p.y - boat.y)) < hh * CENTRE) centred = true;
+      }
+    }
+    const tier = (lit ? 4 : 0) + (c.rare ? 2 : 0) + (centred ? 1 : 0);
     const score = (inside / c.pts.length) * c.vis * Math.pow(c.size, 0.3);
-    if (score > bestScore) {
+    if (tier > bestTier || (tier === bestTier && score > bestScore)) {
+      bestTier = tier;
       bestScore = score;
       best = c;
     }
@@ -1855,6 +1874,9 @@ if (import.meta.env.DEV) {
         stick.mag = 0.9;
       },
       takePhoto: () => void takePhoto(),
+      boat,
+      subject: subjectInView,
+      view: () => ({ hw: W / 2 / PPM, hh: H / 2 / PPM }),
     }),
   );
 }

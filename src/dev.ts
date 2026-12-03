@@ -33,9 +33,14 @@ export interface DevApi {
   toggleLight(): void;
   holdStickForward(): void;
   takePhoto(): void;
+  boat: { x: number; y: number; heading: number };
+  subject(): Creature | null; // what a photo would record right now
+  view(): { hw: number; hh: number }; // half the visible area, metres
 }
 
 export function installDevTools(api: DevApi) {
+  // console / test-script access
+  (window as unknown as { dev: DevApi }).dev = api;
   const q = new URLSearchParams(location.search);
 
   // ---- title screen
