@@ -50,14 +50,20 @@ ID: `ray` `shark` `whale` `squid` `octopus` `serpent` `plesio` `school` `hammer`
 
 ## 構成
 
-- `src/main.ts` — ゲームループ、入力、出現ロジック、描画、UI
-- `src/creatures.ts` — 10種の定義と脊椎チェーン（Spine Chain）による手続き描画
-- `src/world.ts` — トーラス型海域の水深データ、海図生成、ランドマーク
-- `src/card.ts` — 縦長3:4の観測記録カード生成
-- `src/audio.ts` — Web Audio による波音・ソナー・鳴き声の合成
-- `src/store.ts` — 図鑑の localStorage 保存
+- `src/main.ts` — ゲームループ、状態、出現ロジック、描画のまとめ役、入力
+- `src/config.ts` — 速度・判定距離・レア確率・徘徊表・嵐/渦潮など調整用の数値
+- `src/creatures.ts` — 10種の定義、種ごとの形・模様（`ANATOMY` 表）、脊椎チェーンと描画
+- `src/world.ts` — トーラス型海域の水深データ（ドロップオフ含む）、海図生成、ランドマーク
+- `src/particles.ts` / `src/weather.ts` — 泡・波紋・餌・血だまり等の粒、嵐と渦潮
+- `src/chart.ts` / `src/dex.ts` — 海図・ミニマップ、図鑑
+- `src/card.ts` / `src/share.ts` — 観測記録カード生成、撮影後画面（シェア・保存・X投稿）
 - `src/title.ts` — タイトル画面（海の断面図）
-- `src/ambient.ts` — カモメと小魚の群れ
+- `src/ambient.ts` — カモメ、小魚の群れ、漂流物
+- `src/audio.ts` — Web Audio による波音・ソナー・鳴き声・雨音の合成
+- `src/store.ts` — 図鑑の localStorage 保存
+- `src/fonts.ts` — 同梱フォント（非同期読み込み）
+- `src/dev.ts` — 開発時だけ有効な URL スイッチ（本番ビルドには含まれない）
+- `tools/og-maker.html` — OGP画像の生成 / `tools/anatomy-check.html` — 生物の形状の回帰チェック用ダンプ
 
 ## 公開
 
