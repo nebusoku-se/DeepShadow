@@ -61,7 +61,7 @@ import { drawChart } from './chart';
 import { renderDex } from './dex';
 import { beginDeveloping, presentCard } from './share';
 import { Sound } from './audio';
-import { record, resetSave, foundCount } from './store';
+import { record, resetSave, foundCount, flag, setFlag, rareStat, setRareStat, soundPref, setSoundPref } from './store';
 import { buildCard, cardTimings, warmCardFonts, GAME_TAGLINE } from './card';
 import { drawBoat } from './boat';
 import { TitleScene } from './title';
@@ -148,21 +148,6 @@ const drift = new Drift();
 const pending: { id: SpeciesId; at: number; x: number; y: number; trig: string }[] = [];
 const cooldown: Partial<Record<SpeciesId, number>> = {};
 const wanderT: Partial<Record<SpeciesId, number>> = {};
-const RARE_KEY = 'deepshadow.rare.v1';
-const rareStats: Partial<Record<SpeciesId, { n: number; seen: boolean }>> = (() => {
-  try {
-    return JSON.parse(localStorage.getItem(RARE_KEY) || '{}');
-  } catch {
-    return {};
-  }
-})();
-function saveRareStats() {
-  try {
-    localStorage.setItem(RARE_KEY, JSON.stringify(rareStats));
-  } catch {
-    /* ignore */
-  }
-}
 /** the colossal whale currently passing, if any */
 let giant: Creature | null = null;
 let giantFx = 0; // eased 0..1 strength of the darkening
@@ -249,10 +234,9 @@ function trigger(id: SpeciesId, x: number, y: number, trig: string, msg = 'â€” æ
 function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   const def = specById(id);
   // A: if a species' first three encounters brought no rare pattern, the third one is rare
-  const rs = rareStats[id] ?? { n: 0, seen: false };
+  const rs = rareStat(id);
   const rare = devRare || Math.random() < RARE_P || (!rs.seen && rs.n >= RARE_GUARANTEE - 1 && trig !== 'debug');
-  rareStats[id] = { n: rs.n + 1, seen: rs.seen || rare };
-  saveRareStats();
+  setRareStat(id, { n: rs.n + 1, seen: rs.seen || rare });
   let size = rollSize(def);
   // B: whales answering in shallow water are the smaller ones
   if (id === 'whale' && !rare && depthAt(px, py) < SHALLOW_DEPTH) size = Math.round((def.min + (size - def.min) * 0.4) * 10) / 10;
@@ -1355,6 +1339,7 @@ $('resetBtn').addEventListener('click', () => {
     resetSave();
     renderDex();
     updateDexCount();
+    refreshDexBadge();
   }
 });
 
@@ -1555,7 +1540,7 @@ $('mapBtn').addEventListener('click', openChart);
 $('dexBtn').addEventListener('click', openDex);
 $('muteBtn').addEventListener('click', () => {
   sound.setMuted(!sound.muted);
-  saveSoundPref(!sound.muted);
+  setSoundPref(!sound.muted);
   $('muteBtn').textContent = sound.muted ? 'SOUND OFF' : 'SOUND ON';
 });
 const fsBtn = $('fsBtn');
@@ -1642,57 +1627,25 @@ function updateCooldowns() {
 }
 
 // ---- first-run flags
-const FLAG_TUTORIAL = 'deepshadow.tutorial.v1';
-const FLAG_DEX = 'deepshadow.dexSeen.v1';
-const flag = (k: string) => {
-  try {
-    return localStorage.getItem(k) === '1';
-  } catch {
-    return false;
-  }
-};
-const setFlag = (k: string) => {
-  try {
-    localStorage.setItem(k, '1');
-  } catch {
-    /* ignore */
-  }
-};
 function refreshDexBadge() {
-  const unseen = !flag(FLAG_DEX);
+  const unseen = !flag('dexSeen');
   $('dexBadge').hidden = !unseen;
   $('dexBtn').classList.toggle('nudge', unseen);
 }
 function markDexSeen() {
-  setFlag(FLAG_DEX);
+  setFlag('dexSeen');
   refreshDexBadge();
 }
 $('tutorialModal').addEventListener('click', () => {
-  setFlag(FLAG_TUTORIAL);
+  setFlag('tutorial');
   closeModal();
   if (introPhase === 'wait') later(0.5, startIntro);
 });
 
-const SOUND_KEY = 'deepshadow.sound.v1';
-function soundPref() {
-  try {
-    return localStorage.getItem(SOUND_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-function saveSoundPref(on: boolean) {
-  try {
-    localStorage.setItem(SOUND_KEY, on ? 'on' : 'off');
-  } catch {
-    /* ignore */
-  }
-}
-
 function startGame(withSound = true) {
   if (started) return;
   started = true;
-  saveSoundPref(withSound);
+  setSoundPref(withSound);
   // on touch devices go fullscreen + landscape right away (must run inside the tap)
   if (window.matchMedia('(pointer: coarse)').matches) void enterFullscreenLandscape();
   sound.setMuted(!withSound);
@@ -1722,7 +1675,7 @@ function startGame(withSound = true) {
   if (introOff) afterIntro();
   else {
     introPhase = 'wait';
-    if (!flag(FLAG_TUTORIAL)) window.setTimeout(() => openModal('tutorialModal'), 1500);
+    if (!flag('tutorial')) window.setTimeout(() => openModal('tutorialModal'), 1500);
     else later(1.2, startIntro);
   }
 }
@@ -1867,8 +1820,8 @@ if (import.meta.env.DEV) {
       setIntroOff: () => (introOff = true),
       setDevRare: () => (devRare = true),
       skipTutorial: () => {
-        setFlag(FLAG_TUTORIAL);
-        setFlag(FLAG_DEX);
+        setFlag('tutorial');
+        setFlag('dexSeen');
       },
       startGame: () => startGame(true),
       update,
