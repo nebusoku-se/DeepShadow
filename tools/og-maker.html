@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&family=Jost:wght@400&family=Noto+Sans+JP:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&family=Jost:wght@400;600&family=Noto+Sans+JP:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <style>
@@ -24,8 +24,8 @@
       const JP = '"Noto Sans JP", sans-serif';
       const SERIF = '"Jost", sans-serif';
       const MINCHO = '"Noto Sans JP", sans-serif';
-      const txt = 'DEEP SHADOW この海には「何か」がいる 巨大海洋生物探索ゲーム REC';
-      await Promise.all([`400 80px ${SERIF}`, `400 22px ${MINCHO}`, `500 18px ${MINCHO}`, `700 24px ${MONO}`].map((f) => document.fonts.load(f, txt)));
+      const txt = 'DEEP SHADOW この海には、何かがいる 巨大海洋生物探索ゲーム REC';
+      await Promise.all([`600 80px ${SERIF}`, `500 22px ${MINCHO}`, `500 18px ${MINCHO}`, `700 24px ${MONO}`].map((f) => document.fonts.load(f, txt)));
 
       const rnd = seeded(7);
       // ---- sea
@@ -37,19 +37,59 @@
       g.fillStyle = bg;
       g.fillRect(0, 0, W, H);
 
-      const PPM = 5.2; // px per meter
-      // ---- serpent shadow
-      const sp = new Creature({ ...specById('serpent'), wobAmp: 0.95, wobFreq: 0.5 }, 132, 0, 0, -0.3);
-      sp.t = 2;
-      sp.preroll(22);
-      let cx = 0, cy = 0;
-      for (const p of sp.pts) { cx += p.x; cy += p.y; }
-      cx /= sp.pts.length; cy /= sp.pts.length;
+      const PPM = 4.6; // px per meter
+      // ---- colossal whale shadow passing diagonally beneath the boat
+      const wh = new Creature({ ...specById('whale'), wobAmp: 0.08, wobFreq: 0.4 }, 145, 0, 0, -0.42);
+      wh.t = 1.6;
+      wh.preroll(18);
+      // anchor the whale's broad shoulder right underneath the boat
+      const anchor = wh.pts[Math.round(wh.pts.length * 0.3)];
+      const bx = 790, by = 330, ha = -Math.PI / 2 + 0.25;
+      const fx = Math.cos(ha), fy = Math.sin(ha), nx = -fy, ny = fx;
+      const lx = bx + fx * 5 * PPM, ly = by + fy * 5 * PPM;
+
       g.save();
-      g.translate(790, 330);
+      g.translate(bx + 18, by + 10);
       g.scale(PPM, PPM);
-      g.translate(-cx, -cy);
-      drawSilhouette(g, sp, { rgb: '5,17,32', alpha: 0.72, soft: 0, core: 0.35, marks: 0.08, rim: 0.05, lw: 1 / PPM });
+      g.translate(-anchor.x, -anchor.y);
+      drawSilhouette(g, wh, {
+        rgb: '4,15,28',
+        alpha: 0.84,
+        soft: 0,
+        core: 0,
+        dorsal: 0.58,
+        dorsalRgb: '24,68,94',
+        depthFade: true,
+        marks: 0.16,
+        markRgb: '155,205,222',
+        rim: 0,
+        lw: 1 / PPM,
+      });
+      g.restore();
+
+      // ---- warm spotlight reveal on the colossal whale
+      g.save();
+      g.beginPath();
+      g.moveTo(lx, ly);
+      g.arc(lx, ly, 64 * PPM, ha - 0.42, ha + 0.42);
+      g.closePath();
+      g.clip();
+      g.translate(bx + 18, by + 10);
+      g.scale(PPM, PPM);
+      g.translate(-anchor.x, -anchor.y);
+      drawSilhouette(g, wh, {
+        rgb: '14,34,48',
+        alpha: 0.55,
+        soft: 0,
+        core: 0,
+        dorsal: 0.65,
+        dorsalRgb: '82,116,118',
+        depthFade: true,
+        marks: 0.34,
+        markRgb: '238,226,196',
+        rim: 0,
+        lw: 1 / PPM,
+      });
       g.restore();
 
       // ---- surface squiggles
@@ -71,8 +111,6 @@
       g.globalAlpha = 1;
 
       // ---- boat, wake, light
-      const bx = 820, by = 345, ha = -Math.PI / 2 + 0.35;
-      const fx = Math.cos(ha), fy = Math.sin(ha), nx = -fy, ny = fx;
       for (const side of [-1, 1]) {
         g.beginPath();
         for (let k = 0; k <= 40; k++) {
@@ -89,7 +127,6 @@
         g.lineWidth = 2.4;
         g.stroke();
       }
-      const lx = bx + fx * 5 * PPM, ly = by + fy * 5 * PPM;
       g.save();
       g.globalCompositeOperation = 'lighter';
       for (const [range, half, a0] of [[64, 0.42, 0.3], [48, 0.24, 0.22]]) {
@@ -163,15 +200,15 @@
       g.shadowColor = 'rgba(0,0,0,0.55)';
       g.shadowBlur = 18;
       g.fillStyle = '#e7eef0';
-      g.font = `400 76px ${SERIF}`;
+      g.font = `600 76px ${SERIF}`;
       g.letterSpacing = '22px';
       g.fillText('DEEP', 78, 300);
       g.fillText('SHADOW', 78, 386);
       g.shadowBlur = 0;
       g.letterSpacing = '9px';
-      g.fillStyle = 'rgba(214,228,233,0.85)';
-      g.font = `400 22px ${MINCHO}`;
-      g.fillText('この海には「何か」がいる', 82, 452);
+      g.fillStyle = 'rgba(214,228,233,0.88)';
+      g.font = `500 22px ${MINCHO}`;
+      g.fillText('この海には、何かがいる', 82, 452);
       g.letterSpacing = '5px';
       g.fillStyle = 'rgba(226,184,102,0.85)';
       g.font = `400 15px ${MINCHO}`;

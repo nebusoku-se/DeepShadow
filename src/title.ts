@@ -1,5 +1,5 @@
 // Title screen: a side-view cross-section of the sea, drawn live on its own canvas.
-import { Creature, specById, drawSilhouette, sideBody, shape, angAt, type SpeciesId, type Poly } from './creatures';
+import { Creature, specById, drawSilhouette, sideBody, shape, angAt, tracePolys, type SpeciesId, type Poly } from './creatures';
 import { rand, seeded, TAU } from './util';
 
 interface Gull { x: number; y: number; s: number; v: number; ph: number }
@@ -49,13 +49,45 @@ function sidePolys(c: Creature, inf: number, down: number): Poly[] {
       break;
     }
     case 'whale': {
-      const top = (u: number) => L * pl(u, [[0, 0.04], [0.08, 0.09], [0.3, 0.11], [0.6, 0.075], [0.85, 0.03], [1, 0.014]]);
-      const bot = (u: number) => L * pl(u, [[0, 0.045], [0.1, 0.085], [0.35, 0.095], [0.6, 0.055], [0.85, 0.022], [1, 0.012]]);
+      // colossal humpback/blue-whale side silhouette: massive arched head & chest,
+      // small authentic dorsal hump, sweeping long pectoral flipper, broad flukes
+      const top = (u: number) =>
+        L * pl(u, [[0, 0.028], [0.06, 0.072], [0.18, 0.098], [0.38, 0.104], [0.6, 0.078], [0.8, 0.036], [0.94, 0.018], [1, 0.012]]);
+      const bot = (u: number) =>
+        L * pl(u, [[0, 0.025], [0.08, 0.076], [0.24, 0.112], [0.46, 0.094], [0.66, 0.056], [0.84, 0.024], [1, 0.011]]);
       out.push(sideBody(P, top, bot, inf, down));
-      out.push(f(0.5, [[0.03, -0.07], [-0.02, -0.18], [-0.06, -0.17], [-0.07, -0.06]]));
-      const fl = 0.015 * Math.sin(t * 0.9);
-      out.push(f(0.22, [[0.02, 0.07], [-0.08 + fl, 0.2], [-0.13 + fl, 0.21], [-0.06, 0.08]]));
-      out.push(f(1, [[0.03, 0], [-0.03, -0.17], [-0.085, -0.2], [-0.045, -0.02], [-0.045, 0.02], [-0.085, 0.16], [-0.03, 0.13]]));
+      // small curved dorsal fin / hump further back
+      out.push(f(0.64, [[0.032, -0.064], [0.004, -0.104], [-0.028, -0.112], [-0.044, -0.096], [-0.048, -0.062]]));
+      // long graceful sweeping pectoral flipper
+      const fl = 0.018 * Math.sin(t * 0.75);
+      out.push(
+        f(0.27, [
+          [0.028, 0.078],
+          [-0.012 + fl * 0.35, 0.145],
+          [-0.075 + fl * 0.75, 0.225],
+          [-0.145 + fl, 0.268],
+          [-0.175 + fl, 0.254],
+          [-0.12 + fl * 0.55, 0.18],
+          [-0.068, 0.085],
+        ]),
+      );
+      // sweeping tail flukes (angled slightly in 3/4 side view for depth)
+      out.push(
+        f(1, [
+          [0.036, 0],
+          [0.005, -0.075],
+          [-0.038, -0.175],
+          [-0.096, -0.215],
+          [-0.102, -0.185],
+          [-0.052, -0.065],
+          [-0.044, 0],
+          [-0.052, 0.06],
+          [-0.092, 0.165],
+          [-0.084, 0.182],
+          [-0.032, 0.135],
+          [0.005, 0.06],
+        ]),
+      );
       break;
     }
     case 'shark': {
@@ -83,6 +115,132 @@ function sidePolys(c: Creature, inf: number, down: number): Poly[] {
   return out;
 }
 
+/** side-view whale anatomy & subtle underwater surface details */
+function drawSideWhaleDetails(g: CanvasRenderingContext2D, c: Creature, down: number, lw: number) {
+  const L = c.size;
+  const P = c.pts;
+  const n = P.length;
+  const top = (u: number) =>
+    L * pl(u, [[0, 0.028], [0.06, 0.072], [0.18, 0.098], [0.38, 0.104], [0.6, 0.078], [0.8, 0.036], [0.94, 0.018], [1, 0.012]]);
+  const bot = (u: number) =>
+    L * pl(u, [[0, 0.025], [0.08, 0.076], [0.24, 0.112], [0.46, 0.094], [0.66, 0.056], [0.84, 0.024], [1, 0.011]]);
+
+  /** point in side-view body coordinates: u along spine (0=head..1=tail), v (-1=dorsal top..+1=ventral bottom) */
+  const pt = (u: number, v: number) => {
+    const f = Math.max(0, Math.min(1, u)) * (n - 1);
+    const i = Math.min(n - 2, Math.floor(f));
+    const k = f - i;
+    const x = P[i].x + (P[i + 1].x - P[i].x) * k;
+    const y = P[i].y + (P[i + 1].y - P[i].y) * k;
+    const a = angAt(P, Math.round(f));
+    const nx = -Math.sin(a) * down;
+    const ny = Math.cos(a) * down;
+    const d = v < 0 ? top(u) * v : bot(u) * v;
+    return { x: x + nx * d, y: y + ny * d };
+  };
+
+  g.save();
+  // clip to the whale's side silhouette so every marking sits seamlessly inside
+  tracePolys(g, sidePolys(c, 0, down));
+  g.clip();
+
+  // 1) subtle top-down light catching the upper back & head crown
+  const dPoly = sideBody(P, (u) => top(u) * 0.98, (u) => -top(u) * 0.12, 0, down);
+  tracePolys(g, [dPoly]);
+  g.fillStyle = 'rgba(72,135,162,0.16)';
+  g.fill();
+
+  // 2) pale ventral countershading along throat & belly
+  const bPoly = sideBody(P, (u) => -bot(u) * 0.34, (u) => bot(u) * 0.98, 0, down);
+  tracePolys(g, [bPoly]);
+  g.fillStyle = 'rgba(128,170,192,0.11)';
+  g.fill();
+
+  // 3) ventral throat pleats (iconic baleen whale grooves)
+  g.strokeStyle = 'rgba(135,182,202,0.16)';
+  g.lineWidth = Math.max(L * 0.0022, lw * 1.1);
+  g.lineCap = 'round';
+  g.beginPath();
+  for (let k = 0; k < 5; k++) {
+    const vBase = 0.42 + k * 0.12;
+    const uEnd = 0.44 - k * 0.03;
+    for (let s = 0; s <= 8; s++) {
+      const u = 0.05 + (uEnd - 0.05) * (s / 8);
+      const p = pt(u, vBase + Math.sin((s / 8) * Math.PI) * 0.06);
+      if (s) g.lineTo(p.x, p.y);
+      else g.moveTo(p.x, p.y);
+    }
+  }
+  g.stroke();
+
+  // 4) curved mouth jawline + subtle eye near the corner of the mouth
+  g.strokeStyle = 'rgba(145,190,210,0.22)';
+  g.lineWidth = Math.max(L * 0.0026, lw * 1.2);
+  g.beginPath();
+  const jawPts: [number, number][] = [
+    [0.005, 0.04],
+    [0.07, 0.12],
+    [0.14, 0.22],
+    [0.2, 0.32],
+    [0.23, 0.26],
+  ];
+  jawPts.forEach(([u, v], i) => {
+    const p = pt(u, v);
+    if (i) g.lineTo(p.x, p.y);
+    else g.moveTo(p.x, p.y);
+  });
+  g.stroke();
+
+  const eye = pt(0.205, 0.16);
+  const er = Math.max(L * 0.0055, lw * 1.8);
+  g.fillStyle = 'rgba(6,14,24,0.65)';
+  g.beginPath();
+  g.arc(eye.x, eye.y, er * 1.35, 0, TAU);
+  g.fill();
+  g.fillStyle = 'rgba(165,210,228,0.26)';
+  g.beginPath();
+  g.arc(eye.x, eye.y, er * 0.5, 0, TAU);
+  g.fill();
+
+  // 5) mottled skin speckles, snout tubercles & old pale battle scars
+  const r = seeded(c.id * 911 + 5);
+  g.fillStyle = 'rgba(155,200,220,0.16)';
+  g.beginPath();
+  // snout tubercles
+  for (let i = 0; i < 12; i++) {
+    const p = pt(0.015 + r() * 0.12, -0.78 + r() * 0.55);
+    const rad = Math.max(L * (0.0025 + r() * 0.003), lw * 1.1);
+    g.moveTo(p.x + rad, p.y);
+    g.arc(p.x, p.y, rad, 0, TAU);
+  }
+  // back & flank mottling
+  for (let i = 0; i < 42; i++) {
+    const u = 0.12 + r() * 0.72;
+    const v = -0.82 + r() * 1.15;
+    const p = pt(u, v);
+    const rad = Math.max(L * (0.002 + r() * 0.0038), lw * 1.0);
+    g.moveTo(p.x + rad, p.y);
+    g.arc(p.x, p.y, rad, 0, TAU);
+  }
+  g.fill();
+
+  // faint pale battle scars across the dorsal flank
+  g.strokeStyle = 'rgba(165,205,222,0.14)';
+  g.lineWidth = Math.max(L * 0.0018, lw * 0.9);
+  g.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const u = 0.18 + r() * 0.52;
+    const v = -0.65 + r() * 0.85;
+    const p0 = pt(u, v);
+    const p1 = pt(u + 0.03 + r() * 0.035, v + (r() - 0.5) * 0.35);
+    g.moveTo(p0.x, p0.y);
+    g.lineTo(p1.x, p1.y);
+  }
+  g.stroke();
+
+  g.restore();
+}
+
 export class TitleScene {
   private g: CanvasRenderingContext2D;
   private W = 0;
@@ -96,8 +254,8 @@ export class TitleScene {
   private ppm = 1; // px per meter for the shadow
   private dir = 1;
   private gap = 0;
-  // only the most striking silhouettes; the serpent comes round most often
-  private order: SpeciesId[] = ['serpent', 'whale'];
+  // colossal whale gliding slowly in the deep beneath the boat
+  private order: SpeciesId[] = ['whale'];
   private next = 0;
   private gulls: Gull[] = [];
   private clouds: Cloud[] = [];
@@ -155,7 +313,7 @@ export class TitleScene {
     return this.H * (this.H > this.W ? 0.12 : 0.2);
   }
   private get shadowDepth() {
-    return this.H * (this.H > this.W ? 0.74 : 0.8);
+    return this.H * (this.H > this.W ? 0.64 : 0.68);
   }
 
   private first = true;
@@ -163,24 +321,23 @@ export class TitleScene {
   private spawnShadow() {
     const id = this.order[this.next++ % this.order.length];
     const def = specById(id);
-    const size = def.max * rand(0.85, 1);
-    // the body should span more than the screen width for the long ones
-    const span = id === 'serpent' ? 0.72 : id === 'plesio' ? 0.95 : 0.6;
-    this.ppm = (Math.min(this.W, 900) * (this.W > this.H ? 1.05 : 1.25)) / (size * (1 / span));
-    // never let the silhouette grow taller than ~25% of the screen (keeps clear of the title text)
-    const tall: Partial<Record<SpeciesId, number>> = { serpent: 0.1, whale: 0.45, plesio: 0.5, shark: 0.42 };
-    this.ppm = Math.min(this.ppm, (this.H * 0.25) / (size * (tall[id] ?? 0.4)));
+    const size = id === 'whale' ? def.max * rand(1.8, 2.2) : def.max * rand(0.85, 1);
+    // the colossal whale spans massively across the water column, even behind the title text
+    const span = id === 'serpent' ? 0.72 : id === 'plesio' ? 0.95 : id === 'whale' ? 1.25 : 0.6;
+    this.ppm = (Math.min(this.W, 1100) * (this.W > this.H ? 1.18 : 1.38)) / (size * (1 / span));
+    const tall: Partial<Record<SpeciesId, number>> = { serpent: 0.1, whale: 0.36, plesio: 0.5, shark: 0.42 };
+    this.ppm = Math.min(this.ppm, (this.H * (id === 'whale' ? 0.56 : 0.25)) / (size * (tall[id] ?? 0.4)));
     this.dir = Math.random() < 0.5 ? 1 : -1;
     const wm = this.W / this.ppm;
     // the very first shadow is already mid-screen so the title never looks empty
-    const x0 = this.first ? (this.dir > 0 ? wm * 0.62 : wm * 0.38) : this.dir > 0 ? -wm * 0.05 : wm * 1.05;
+    const x0 = this.first ? (this.dir > 0 ? wm * 0.68 : wm * 0.32) : this.dir > 0 ? -wm * 0.05 : wm * 1.05;
     const pre = this.first ? 14 : 2;
     this.first = false;
     const c = new Creature({ ...def, wobAmp: id === 'serpent' ? 0.5 : def.wobAmp, wobFreq: id === 'serpent' ? 0.7 : def.wobFreq }, size, x0, this.shadowDepth / this.ppm, this.dir > 0 ? 0 : Math.PI);
     c.turnRate = 0.2;
     c.emerge = 1;
-    // cross the whole screen in roughly 26 seconds
-    c.speed = (wm + size) / 26;
+    // colossal whale glides slowly and majestically across the screen
+    c.speed = (wm + size) / (id === 'whale' ? 34 : 26);
     // swim it in from further back so the body already has its undulation
     for (const p of c.pts) p.x -= this.dir * c.speed * pre;
     c.preroll(pre);
@@ -280,17 +437,18 @@ export class TitleScene {
       drawSilhouette(
         g,
         sh,
-        { rgb: '20,26,50', alpha: 0.64, soft: 0, core: 0.3, marks: 0, rim: 0.04, markRgb: '120,140,170', lw: 1 / this.ppm },
+        { rgb: '12,24,42', alpha: 0.72, soft: 0, core: 0.18, marks: 0, rim: 0.05, markRgb: '115,155,180', lw: 1 / this.ppm },
         (inf) => sidePolys(sh, inf, down),
       );
+      if (sh.def.id === 'whale') drawSideWhaleDetails(g, sh, down, 1 / this.ppm);
       g.restore();
     }
 
     // ---- sky (drawn over the water above the wavy surface line)
     const sg = g.createLinearGradient(0, 0, 0, hz);
-    sg.addColorStop(0, '#6fa6cf');
-    sg.addColorStop(0.6, '#a6cbe2');
-    sg.addColorStop(1, '#d7e9f1');
+    sg.addColorStop(0, '#5d8ca8');
+    sg.addColorStop(0.58, '#8eb3c7');
+    sg.addColorStop(1, '#c7dce5');
     g.fillStyle = sg;
     g.beginPath();
     g.moveTo(0, 0);
@@ -299,23 +457,27 @@ export class TitleScene {
     g.lineTo(0, this.waveY(0));
     g.closePath();
     g.fill();
-    // soft drifting clouds (clipped to the sky)
+    // thin atmospheric horizon cloud streaks (clipped to the sky)
     g.save();
     g.clip();
-    for (const cl of this.clouds) {
-      const cw = cl.w * W;
-      const x = ((cl.x + t * cl.v) % 1.3) * W - cw * 0.6;
-      const y = hz * cl.y;
-      for (let k = 0; k < 4; k++) {
-        const bx = x + (k - 1.5) * cw * 0.28;
-        const by = y + (k % 2 ? -cw * 0.04 : cw * 0.02);
-        const r = cw * (0.22 + 0.06 * ((k * 5) % 3));
-        const rg = g.createRadialGradient(bx, by, 0, bx, by, r);
-        rg.addColorStop(0, 'rgba(255,255,255,0.55)');
-        rg.addColorStop(1, 'rgba(255,255,255,0)');
-        g.fillStyle = rg;
-        g.fillRect(bx - r, by - r, r * 2, r * 2);
-      }
+    for (let i = 0; i < this.clouds.length; i++) {
+      const cl = this.clouds[i];
+      const cw = cl.w * W * 1.45;
+      const ch = Math.max(5, hz * (0.045 + (i % 3) * 0.022));
+      const x = ((cl.x + t * cl.v * 0.65) % 1.4) * W - cw * 0.4;
+      const y = hz * (0.28 + cl.y * 0.52);
+      g.save();
+      g.translate(x, y);
+      g.scale(1, ch / (cw * 0.5));
+      const rg = g.createRadialGradient(0, 0, 0, 0, 0, cw * 0.5);
+      rg.addColorStop(0, 'rgba(232,243,248,0.34)');
+      rg.addColorStop(0.55, 'rgba(220,236,243,0.14)');
+      rg.addColorStop(1, 'rgba(220,236,243,0)');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(0, 0, cw * 0.5, 0, TAU);
+      g.fill();
+      g.restore();
     }
     g.restore();
     // surface sheen

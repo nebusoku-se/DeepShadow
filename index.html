@@ -5,25 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#0b1a28" />
     <title>DEEP SHADOW</title>
-    <meta name="description" content="この海には「何か」がいる。巨大海洋生物探索ゲーム「DEEP SHADOW」" />
+    <meta name="description" content="この海には、何かがいる。巨大海洋生物探索ゲーム「DEEP SHADOW」" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="DEEP SHADOW" />
     <meta property="og:url" content="https://nebusoku-se.github.io/DeepShadow/" />
     <meta property="og:title" content="DEEP SHADOW" />
-    <meta property="og:description" content="この海には「何か」がいる。船を進め、気配を探し、その影を記録する巨大海洋生物探索ゲーム。" />
+    <meta property="og:description" content="この海には、何かがいる。小舟で海へ出て、水面下を横切る巨大な影を探す海洋探索ゲーム。" />
     <meta property="og:image" content="https://nebusoku-se.github.io/DeepShadow/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="DEEP SHADOW — 船の下を横切る巨大なサーペント型の影" />
+    <meta property="og:image:alt" content="DEEP SHADOW — 船の下を横切る超巨大なクジラ型の影" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="DEEP SHADOW" />
-    <meta name="twitter:description" content="この海には「何か」がいる。巨大海洋生物探索ゲーム" />
+    <meta name="twitter:description" content="この海には、何かがいる。巨大海洋生物探索ゲーム" />
     <meta name="twitter:image" content="https://nebusoku-se.github.io/DeepShadow/og.png" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b1a28'/%3E%3Cpath d='M16 5 L21 14 L20 26 L12 26 L11 14 Z' fill='%23e9eef0'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Jost:wght@300;400&family=Noto+Sans+JP:wght@300;400;500;700;900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Jost:wght@400;500;600&family=Noto+Sans+JP:wght@300;400;500;700;900&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -40,7 +40,7 @@
             <div><span class="k">BEARING</span><span id="sBear" class="v">N</span></div>
             <div><span class="k">SPEED</span><span id="sSpd" class="v">0.0kn</span></div>
           </div>
-          <button id="dexBtn" class="panel line-btn"><span>図鑑</span><span id="dexCount" class="v">0/7</span><span id="dexBadge" class="badge" hidden>!</span></button>
+          <button id="dexBtn" class="panel line-btn"><span>図鑑</span><span id="dexCount" class="v">0/10</span><span id="dexBadge" class="badge" hidden>!</span></button>
         </div>
 
         <div id="tr">
@@ -103,7 +103,7 @@
       <div id="dexModal" class="modal" hidden>
         <div class="sheet dex-sheet">
           <header>
-            <h2>観測図鑑 <small>FIELD GUIDE</small> <span id="dexRate" class="rate">0/7</span></h2>
+            <h2>観測図鑑 <small>FIELD GUIDE</small> <span id="dexRate" class="rate">0/10</span></h2>
             <button class="close" data-close>CLOSE</button>
           </header>
           <div id="dexList"></div>
@@ -123,7 +123,7 @@
             <li><b>CAMERA</b><span>影が画面に入ったら撮影して記録する</span></li>
             <li><b>ZOOM</b><span>引き／寄りを切り替え（ピンチ・ホイールでも可）</span></li>
           </ul>
-          <p class="tut-key"><strong>図鑑には、まだ見ぬ生物の出現ヒント（場所とアイテム）が記されている。</strong>迷ったら図鑑を開こう。</p>
+          <p class="tut-key"><strong>図鑑には、まだ見ぬ影の手がかり（海域・アイテム）が載っている。</strong>迷ったら開いてみよう。</p>
           <p class="tut-close">タップして閉じる</p>
         </div>
       </div>
@@ -148,7 +148,7 @@
         <canvas id="titleCv"></canvas>
         <div class="title-block">
           <h1 class="film-title"><span>DEEP</span> <span>SHADOW</span></h1>
-          <p class="tagline">この海には「何か」がいる</p>
+          <p class="tagline">この海には、何かがいる</p>
         </div>
         <div class="sound-choice">
           <button id="startSound" class="choice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>音ありで出航</button>

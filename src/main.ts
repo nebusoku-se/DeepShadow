@@ -129,7 +129,7 @@ const RARE_MSG: Record<SpeciesId, string> = {
   serpent: '— 深みで、何かが青白く光った —',
   plesio: '— 影が、二つ —',
   school: '— 海そのものが、黒く渦巻いている —',
-  hammer: '— 奇妙な頭の影が、群れをなしている —',
+  hammer: '— 異様な頭の影が、群れで泳いでいる —',
   whaleshark: '— 大きな影に、小さな影が寄り添う —',
 };
 let baitPos: Vec = { x: 0, y: 0 };
@@ -450,7 +450,7 @@ function dropBait() {
   if (!reacted && (area === 'A3' || area === 'B3')) reacted = trigger('shark', baitPos.x, baitPos.y, '餌', '— 餌の匂いに、何かが近づいてくる —');
   if (near(LM.wreck, 95)) {
     wreckBaitAt = time;
-    if (time - wreckSoundAt < 25) reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、無数の何かが蠢く —') || reacted;
+    if (time - wreckSoundAt < 25) reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、大きな何かが蠢く —') || reacted;
     else if (!busy('octopus')) toast('…難破船の影の下で、何かが身じろぎした');
   }
   if (!reacted && !near(LM.wreck, 95)) toast('餌を撒いた', 1.6);
@@ -467,10 +467,10 @@ function emitSonar() {
   const depth = depthAt(boat.x, boat.y);
   const nearAny = LANDMARKS.some((l) => near(l, 120));
   if (near(LM.pillars, 55)) {
-    reacted = trigger('plesio', LM.pillars.x, LM.pillars.y, '音', '— 岩柱の間で、音が異質に反響する —');
+    reacted = trigger('plesio', LM.pillars.x, LM.pillars.y, '音', '— 岩柱の間で、音が奇妙に響いた —');
   } else if (near(LM.wreck, 95)) {
     wreckSoundAt = time;
-    if (time - wreckBaitAt < 25) reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、無数の何かが蠢く —');
+    if (time - wreckBaitAt < 25) reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、大きな何かが蠢く —');
     else if (!busy('octopus')) {
       toast('…音が難破船に吸い込まれた。何かが聞いている');
       reacted = true;
@@ -570,7 +570,7 @@ function update(dt: number) {
     }
     if (lightAcc.vent > 1.6) {
       lightAcc.vent = 0;
-      trigger('serpent', LM.vent.x, LM.vent.y, 'ライト', '— 穴の底で、何かが光に気づいた —');
+      trigger('serpent', LM.vent.x, LM.vent.y, 'ライト', '— 裂け目の底で、何かが光に気づいた —');
     }
   } else {
     lightAcc.buoy = lightAcc.vent = 0;
@@ -1646,7 +1646,7 @@ async function takePhoto() {
     cardUrl = cardBlob ? URL.createObjectURL(cardBlob) : card.toDataURL('image/jpeg', 0.92);
     cardName = `deepshadow_${pad(rec.logNo, 4)}_${sp.id}.jpg`;
     const crownTxt = crown ? `【${CROWN_LABEL[crown]}】` : '';
-    shareText = `深海で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m${crownTxt}（${area}／水深${depth}m）\n#DEEPSHADOW`;
+    shareText = `${zoneOf(depth)}で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m${crownTxt}（${area}／水深${depth}m）\n#DEEPSHADOW`;
     $<HTMLImageElement>('cardImg').src = cardUrl;
     const lines = [`観測記録 #${pad(rec.logNo, 4)}`, `${sp.name} ／ 推定 ${subj.size.toFixed(1)}m`];
     if (rec.isNew) lines.push('図鑑に新しく登録されました。');
@@ -1966,7 +1966,7 @@ function afterIntro() {
   intro = null;
   introPhase = 'none';
   setZoom(1);
-  window.setTimeout(() => toast('浅瀬をゆっくり進んでみよう。\n何かの影が見えたら、CAMERAで記録を。', 4.5), 600);
+  window.setTimeout(() => toast('まずは浅瀬を進んでみよう。\n水面下に影が見えたら、CAMERAで撮影。', 4.5), 600);
 }
 $('startSound').addEventListener('click', () => startGame(true));
 $('startMute').addEventListener('click', () => startGame(false));
