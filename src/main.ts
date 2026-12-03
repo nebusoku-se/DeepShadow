@@ -215,6 +215,7 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   // B: whales answering in shallow water are the smaller ones
   if (id === 'whale' && !rare && depthAt(px, py) < 70) size = Math.round((def.min + (size - def.min) * 0.4) * 10) / 10;
   if (rare && id === 'whale') size = Math.round(rand(450, 750) * 10) / 10; // as big as the opening whale, or bigger
+  if (rare && id === 'serpent') size = Math.round(rand(400, 750) * 10) / 10;
   if (rare && id === 'school') size = Math.round(size * 1.8 * 10) / 10;
   const p = rel(px, py);
   const side = Math.random() < 0.5 ? 1 : -1;
@@ -303,6 +304,20 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
     }
     case 'serpent': {
       hd = boat.heading + (side * Math.PI) / 2 + rand(-0.4, 0.4);
+      if (rare) {
+        // colossal: swim the whole length in from far back so the body is fully undulating,
+        // ending with its middle passing right beside the boat, then keep flowing past
+        // slow, wide undulation scaled to the body: about 1.5 waves along its length
+        const big = { ...def, wobAmp: 0.9, wobFreq: (14 * 0.9) / (size * 0.11) };
+        c = new Creature(big, size, boat.x - Math.cos(hd) * size * 0.5, boat.y - Math.sin(hd) * size * 0.5, hd);
+        c.speed = 14;
+        c.preroll(size / c.speed);
+        c.riseT = 6;
+        c.life = 40;
+        c.sinkT = 8;
+        sound.call('deep');
+        break;
+      }
       hx = p.x + Math.cos(hd) * 12;
       hy = p.y + Math.sin(hd) * 12;
       c = new Creature(def, size, hx, hy, hd);
@@ -395,6 +410,10 @@ function applyRare(c: Creature, at: Vec) {
       for (let i = 0; i < 9; i++) addParticle('blood', at.x + rand(-6, 6), at.y + rand(-6, 6), rand(18, 28), rand(2, 4));
       break;
     case 'serpent':
+      c.glow = true;
+      giant = c;
+      window.setTimeout(() => giant === c && toast('— どこまでも、続いている —', 3), 9000);
+      break;
     case 'octopus':
       c.glow = true;
       break;
@@ -913,7 +932,7 @@ function drawCreature(c: Creature) {
     else for (let i = 2; i < 60; i += 2) for (const s of [-0.55, 0.55]) pts.push(c.bodyPoint(i / 63, s));
     pts.forEach((pt, i) => {
       const a = v * (0.18 + 0.16 * Math.sin(time * 2.2 + i * 0.7));
-      const r = 0.9;
+      const r = Math.max(0.9, c.size * 0.006);
       const rg = g.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, r);
       rg.addColorStop(0, `rgba(150,235,255,${a})`);
       rg.addColorStop(1, 'rgba(120,220,255,0)');
