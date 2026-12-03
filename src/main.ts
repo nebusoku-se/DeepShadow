@@ -166,6 +166,20 @@ const fwd = (d: number, side = 0): Vec => ({
 /** nearest unwrapped copy of a world point relative to the boat */
 const rel = (x: number, y: number): Vec => ({ x: boat.x + wrapDelta(x - boat.x), y: boat.y + wrapDelta(y - boat.y) });
 
+/** run fn after `sec` seconds of GAME time (pauses while a sheet/modal is open) */
+const timers: { at: number; fn: () => void }[] = [];
+function later(sec: number, fn: () => void) {
+  timers.push({ at: time + sec, fn });
+}
+function runTimers() {
+  for (let i = timers.length - 1; i >= 0; i--) {
+    if (timers[i].at <= time) {
+      const t = timers.splice(i, 1)[0];
+      t.fn();
+    }
+  }
+}
+
 let toastTimer = 0;
 function toast(msg: string, dur = 2.8) {
   const el = $('toast');
@@ -191,7 +205,7 @@ function bubbleBurst(x: number, y: number, n: number, spread: number) {
 // encounters
 // ===========================================================================
 const busy = (id: SpeciesId) =>
-  creatures.some((c) => c.def.id === id) || pending.some((p) => p.id === id) || (cooldown[id] ?? -1) > time;
+  creatures.some((c) => c.def.id === id && !c.decor) || pending.some((p) => p.id === id) || (cooldown[id] ?? -1) > time;
 
 function trigger(id: SpeciesId, x: number, y: number, trig: string, msg = '— 深部に大きな反応 —') {
   if (busy(id)) return false;
@@ -424,7 +438,7 @@ function applyRare(c: Creature) {
     case 'serpent':
       c.glow = true;
       giant = c;
-      window.setTimeout(() => giant === c && toast('— どこまでも、続いている —', 3), 9000);
+      later(9, () => giant === c && toast('— どこまでも、続いている —', 3));
       break;
     case 'octopus':
       c.glow = true;
@@ -432,8 +446,8 @@ function applyRare(c: Creature) {
     case 'whale':
       giant = c;
       sound.call('deep');
-      window.setTimeout(() => sound.call('whale'), 3200);
-      window.setTimeout(() => giant === c && toast('— 終わりが、見えない —', 3), 9000);
+      later(3.2, () => sound.call('whale'));
+      later(9, () => giant === c && toast('— 終わりが、見えない —', 3));
       break;
   }
   c.rare = true;
@@ -529,7 +543,7 @@ function emitSonar() {
   } else if (!nearAny) {
     reacted = trigger('whale', boat.x, boat.y, '音', '— 低い響きが、返ってくる —');
   }
-  if (!reacted) window.setTimeout(() => toast('SONAR ─ 反応なし', 1.6), 1300);
+  if (!reacted) later(1.3, () => toast('SONAR ─ 反応なし', 1.6));
 }
 
 function pulse(id: string) {
@@ -546,6 +560,7 @@ const stick = { id: -1, x: 0, y: 0, mag: 0 };
 
 function update(dt: number) {
   time += dt;
+  runTimers();
 
   // ---- steering
   let target = 0;
@@ -1568,39 +1583,57 @@ function openDex() {
 }
 
 const CROWN_ORDER: Crown[] = ['maxGold', 'maxSilver', 'minGold', 'minSilver'];
-function crownBadges(c?: Partial<Record<Crown, number>>) {
+/** tiny element helper (text is always set via textContent) */
+function h(tag: string, cls = '', text = ''): HTMLElement {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+function crownBadges(c?: Partial<Record<Crown, number>>): HTMLElement | null {
   const got = CROWN_ORDER.filter((k) => c?.[k]);
-  if (!got.length) return '';
-  return `<div class="crowns">${got
-    .map((k) => `<span class="crown ${k.endsWith('Gold') ? 'gold' : 'silver'}">${CROWN_LABEL[k]}${(c![k] ?? 0) > 1 ? ` ×${c![k]}` : ''}</span>`)
-    .join('')}</div>`;
+  if (!got.length) return null;
+  const box = h('div', 'crowns');
+  for (const k of got) {
+    const n = c?.[k] ?? 0;
+    box.append(h('span', `crown ${k.endsWith('Gold') ? 'gold' : 'silver'}`, CROWN_LABEL[k] + (n > 1 ? ` ×${n}` : '')));
+  }
+  return box;
 }
 
 function renderDex() {
   const save = getSave();
   const list = $('dexList');
-  list.innerHTML = '';
+  list.replaceChildren();
   for (const sp of SPECIES) {
     const e = save.dex[sp.id];
-    const el = document.createElement('div');
-    el.className = 'dex-item' + (e ? ' found' : '');
-    const no = `No.${pad(sp.no, 2)}`;
+    const el = h('div', 'dex-item' + (e ? ' found' : ''));
+    const thumb = h('div', 'thumb');
     if (e) {
-      el.innerHTML =
-        `<div class="thumb">${e.shot ? `<img src="${e.shot}" alt="">` : ''}<span class="no">${no}</span></div>` +
-        `<div class="name">${sp.name}</div>` +
-        `<div class="meta">最大 <b>${e.max.toFixed(1)}m</b> ・ 最小 <b>${e.min.toFixed(1)}m</b></div>` +
-        `<div class="meta">観測 ${e.count}回</div>` +
-        crownBadges(e.crowns);
+      if (e.shot && e.shot.startsWith('data:image/')) {
+        const img = document.createElement('img');
+        img.src = e.shot;
+        img.alt = '';
+        thumb.append(img);
+      }
+      thumb.append(h('span', 'no', `No.${pad(sp.no, 2)}`));
+      const size = h('div', 'meta', '最大 ');
+      size.append(h('b', '', `${e.max.toFixed(1)}m`), ' ・ 最小 ', h('b', '', `${e.min.toFixed(1)}m`));
+      el.append(thumb, h('div', 'name', sp.name), size, h('div', 'meta', `観測 ${e.count}回`));
+      const crowns = crownBadges(e.crowns);
+      if (crowns) el.append(crowns);
     } else {
-      el.innerHTML =
-        `<div class="thumb"><span class="q">？？？</span><span class="no">${no}</span></div>` +
-        `<div class="name">？？？</div><div class="hint">${sp.hint}</div>`;
+      thumb.append(h('span', 'q', '？？？'), h('span', 'no', `No.${pad(sp.no, 2)}`));
+      el.append(thumb, h('div', 'name', '？？？'), h('div', 'hint', sp.hint));
     }
-    list.appendChild(el);
+    list.append(el);
   }
   $('dexRate').textContent = `${foundCount()}/${SPECIES.length}`;
 }
+$('guideBtn').addEventListener('click', () => {
+  closeModal();
+  openModal('tutorialModal');
+});
 $('resetBtn').addEventListener('click', () => {
   if (window.confirm('図鑑と観測記録をすべて消去しますか？')) {
     resetSave();
@@ -1781,9 +1814,11 @@ $('xBtn').addEventListener('click', () => {
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+  if (k === 'escape' && !modal && started && introPhase !== 'none') return skipIntro();
   if (k === 'escape') return closeModal();
+  if (k === 'enter' && started && !modal && introPhase !== 'none') return skipIntro();
   if (!started) {
-    if (k === 'enter' || k === ' ') startGame(true);
+    if (k === 'enter' || k === ' ') startGame(soundPref());
     return;
   }
   if (e.repeat) return;
@@ -1852,6 +1887,7 @@ $('mapBtn').addEventListener('click', openChart);
 $('dexBtn').addEventListener('click', openDex);
 $('muteBtn').addEventListener('click', () => {
   sound.setMuted(!sound.muted);
+  saveSoundPref(!sound.muted);
   $('muteBtn').textContent = sound.muted ? 'SOUND OFF' : 'SOUND ON';
 });
 const fsBtn = $('fsBtn');
@@ -1906,6 +1942,8 @@ const pinch = new Map<number, Vec>();
 let pinchD0 = 0;
 let pinchZ0 = 1;
 cv.addEventListener('pointerdown', (e) => {
+  // a tap on the open sea skips the opening scene
+  if (started && !modal && introPhase !== 'none') skipIntro();
   pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch.size === 2) {
     const [a, b] = [...pinch.values()];
@@ -1964,12 +2002,29 @@ function markDexSeen() {
 $('tutorialModal').addEventListener('click', () => {
   setFlag(FLAG_TUTORIAL);
   closeModal();
-  if (introPhase === 'wait') window.setTimeout(startIntro, 500);
+  if (introPhase === 'wait') later(0.5, startIntro);
 });
+
+const SOUND_KEY = 'deepshadow.sound.v1';
+function soundPref() {
+  try {
+    return localStorage.getItem(SOUND_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+function saveSoundPref(on: boolean) {
+  try {
+    localStorage.setItem(SOUND_KEY, on ? 'on' : 'off');
+  } catch {
+    /* ignore */
+  }
+}
 
 function startGame(withSound = true) {
   if (started) return;
   started = true;
+  saveSoundPref(withSound);
   // on touch devices go fullscreen + landscape right away (must run inside the tap)
   if (window.matchMedia('(pointer: coarse)').matches) void enterFullscreenLandscape();
   sound.setMuted(!withSound);
@@ -2000,12 +2055,14 @@ function startGame(withSound = true) {
   else {
     introPhase = 'wait';
     if (!flag(FLAG_TUTORIAL)) window.setTimeout(() => openModal('tutorialModal'), 1500);
-    else window.setTimeout(startIntro, 1200);
+    else later(1.2, startIntro);
   }
 }
 
 /** opening: bubbles boil up around the boat, then the colossal shadow rises */
 function startIntro() {
+  if (introPhase !== 'wait') return;
+  $('skipHint').hidden = false;
   introPhase = 'bubbles';
   introAt = time;
   sound.swell();
@@ -2049,18 +2106,31 @@ function spawnIntroWhale() {
   intro = c;
   giant = c;
   introPhase = 'whale';
-  window.setTimeout(() => toast('— 真下に、何かいる —', 3), 1500);
-  window.setTimeout(() => {
+  later(1.5, () => intro === c && toast('— 真下に、何かいる —', 3));
+  later(6.5, () => {
+    if (intro !== c) return;
     sound.call('deep');
-    window.setTimeout(() => sound.call('whale'), 1800);
-  }, 6500);
+    later(1.8, () => intro === c && sound.call('whale'));
+  });
+}
+
+/** skip the opening: the whale sinks away quickly */
+function skipIntro() {
+  if (introPhase === 'bubbles' || introPhase === 'wait') {
+    afterIntro();
+  } else if (introPhase === 'whale' && intro && intro.phase !== 'sink') {
+    intro.phase = 'sink';
+    intro.sinkT = 1.2;
+  }
+  $('skipHint').hidden = true;
 }
 
 function afterIntro() {
   intro = null;
   introPhase = 'none';
+  $('skipHint').hidden = true;
   setZoom(1);
-  window.setTimeout(() => toast('まずは浅瀬を進んでみよう。\n水面下に影が見えたら、CAMERAで撮影。', 4.5), 600);
+  later(0.6, () => toast('まずは浅瀬を進んでみよう。\n水面下に影が見えたら、CAMERAで撮影。', 4.5));
 }
 $('startSound').addEventListener('click', () => startGame(true));
 $('startMute').addEventListener('click', () => startGame(false));

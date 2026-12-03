@@ -980,3 +980,31 @@ body.playing #hud {
     max-height: calc(100dvh - 210px);
   }
 }
+
+/* opening scene: skip hint */
+#skipHint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--sa-b) + clamp(120px, 24vh, 200px));
+  transform: translateX(-50%);
+  font-family: var(--jp);
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: rgba(214, 232, 240, 0.7);
+  pointer-events: none;
+  animation: develop 1.6s ease-in-out infinite alternate;
+}
+#skipHint[hidden] {
+  display: none;
+}
+.dex-sheet footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#dexList {
+  flex: 1 1 auto;
+  min-height: 0;
+  align-content: start;
+}
