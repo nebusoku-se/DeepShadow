@@ -1217,10 +1217,22 @@ export class Creature {
         g.moveTo(p.x + r, p.y);
         g.arc(p.x, p.y, r, 0, TAU);
       } else {
+        // follow the body: subdivide long runs along the spine so a curving body
+        // never lets the line cut a straight chord outside its silhouette
+        const step = 0.6 / Math.max(1, this.pts.length - 1);
         m.pts.forEach(([u, v], i) => {
-          const p = this.bodyPoint(u, v);
-          if (i) g.lineTo(p.x, p.y);
-          else g.moveTo(p.x, p.y);
+          if (i === 0) {
+            const p = this.bodyPoint(u, v);
+            g.moveTo(p.x, p.y);
+            return;
+          }
+          const [u0, v0] = m.pts[i - 1];
+          const k = Math.max(1, Math.ceil(Math.abs(u - u0) / step));
+          for (let j = 1; j <= k; j++) {
+            const f = j / k;
+            const p = this.bodyPoint(u0 + (u - u0) * f, v0 + (v - v0) * f);
+            g.lineTo(p.x, p.y);
+          }
         });
       }
     }
