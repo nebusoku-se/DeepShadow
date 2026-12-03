@@ -34,7 +34,7 @@ import {
   WRECK_ANGLE,
   type Landmark,
 } from './world';
-import { SPECIES, Creature, specById, drawSilhouette, rollSize, crownOf, CROWN_LABEL, type SpeciesId, type Crown } from './creatures';
+import { SPECIES, Creature, specById, drawSilhouette, rollSize, crownOf, CROWN_LABEL, type SpeciesId } from './creatures';
 import {
   MAX_SPEED,
   TURN,
@@ -54,17 +54,14 @@ import {
   NEAR,
   GIANT_SIZE,
   WANDER,
-  FIRST_STORM,
-  STORM_LENGTH,
-  STORM_GAP,
-  WHIRL_R,
-  WHIRL_CYCLE,
-  WHIRL_ON,
-  WHIRL_SPOTS,
-  MAX_PARTS,
 } from './config';
+import { parts, addParticle, bubbleBurst, updateParticles, drawParticles, GLOW_SPRITE } from './particles';
+import { weather, updateWhirlpools, updateStorm, drawWhirls, drawStorm, forceStorm } from './weather';
+import { drawChart } from './chart';
+import { renderDex } from './dex';
+import { beginDeveloping, presentCard } from './share';
 import { Sound } from './audio';
-import { getSave, record, resetSave, foundCount } from './store';
+import { record, resetSave, foundCount } from './store';
 import { buildCard, cardTimings, warmCardFonts, GAME_TAGLINE } from './card';
 import { drawBoat } from './boat';
 import { TitleScene } from './title';
@@ -91,27 +88,6 @@ let costEma = 0;
 let vignette: HTMLCanvasElement | null = null;
 
 const seaTex = makeSeaTexture();
-
-/** soft radial blob baked once and stamped with drawImage (no per-frame gradients) */
-function radialSprite(stops: [number, string][]): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const x = c.getContext('2d')!;
-  const rg = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  for (const [o, col] of stops) rg.addColorStop(o, col);
-  x.fillStyle = rg;
-  x.fillRect(0, 0, 64, 64);
-  return c;
-}
-const GLOW_SPRITE = radialSprite([
-  [0, 'rgba(150,235,255,0.34)'],
-  [1, 'rgba(120,220,255,0)'],
-]);
-const BLOOD_SPRITE = radialSprite([
-  [0, 'rgba(165,22,26,0.55)'],
-  [0.7, 'rgba(130,14,20,0.33)'],
-  [1, 'rgba(80,8,14,0)'],
-]);
 const chart = makeChart(480);
 
 function resize() {
@@ -158,19 +134,6 @@ interface Wake {
 const wake: Wake[] = [];
 let wakeAcc = 0;
 
-type PKind = 'bubble' | 'ripple' | 'bait' | 'blood' | 'drop';
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
-  max: number;
-  r: number;
-  kind: PKind;
-  grp?: number;
-}
-const parts: Particle[] = [];
 const sonars: { x: number; y: number; t: number }[] = [];
 const baitGroups: number[] = [];
 let baitSeq = 0;
@@ -179,12 +142,7 @@ const creatures: Creature[] = [];
 const gulls = new Gulls();
 
 // ---- weather & sea events
-let storm = 0; // eased 0..1
-let stormOn = false;
-let stormNext = rand(...FIRST_STORM);
-let stormEnd = 0;
-const WHIRLS = WHIRL_SPOTS.map((w) => ({ ...w, s: 0, inside: false }));
-const whirlActive = (w: { off: number }) => (time + w.off) % WHIRL_CYCLE < WHIRL_ON;
+
 const smallFish = new SmallFish();
 const drift = new Drift();
 const pending: { id: SpeciesId; at: number; x: number; y: number; trig: string }[] = [];
@@ -269,17 +227,6 @@ function toast(msg: string, dur = 2.8) {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => el.classList.remove('show'), dur * 1000);
-}
-
-function addParticle(kind: PKind, x: number, y: number, max: number, r = 0, vx = 0, vy = 0) {
-  parts.push({ x, y, vx, vy, life: 0, max, r, kind });
-}
-function bubbleBurst(x: number, y: number, n: number, spread: number) {
-  for (let i = 0; i < n; i++) {
-    const a = rand(0, TAU);
-    const d = Math.sqrt(Math.random()) * spread;
-    addParticle('bubble', x + Math.cos(a) * d, y + Math.sin(a) * d, rand(0.8, 2.2), rand(0.25, 0.9));
-  }
 }
 
 // ===========================================================================
@@ -669,23 +616,7 @@ function update(dt: number) {
   boat.x += Math.cos(boat.heading) * boat.speed * dt;
   boat.y += Math.sin(boat.heading) * boat.speed * dt;
 
-  // whirlpools: swept around the eddy and drawn gently toward its eye (never harmful)
-  for (const w of WHIRLS) {
-    w.s += ((whirlActive(w) ? 1 : 0) - w.s) * Math.min(1, dt * 0.4);
-    const dx = wrapDelta(boat.x - w.x);
-    const dy = wrapDelta(boat.y - w.y);
-    const d = Math.hypot(dx, dy);
-    if (d < WHIRL_R && w.s > 0.05 && d > 0.5) {
-      const k = w.s * (1 - d / WHIRL_R);
-      boat.x += ((-dy / d) * 7 - (dx / d) * 2.2) * k * dt;
-      boat.y += ((dx / d) * 7 - (dy / d) * 2.2) * k * dt;
-      boat.heading += 0.25 * k * dt;
-      if (!w.inside && k > 0.15) {
-        w.inside = true;
-        toast('— 渦潮に流されている —', 2.4);
-      }
-    } else if (d > WHIRL_R + 15) w.inside = false;
-  }
+  updateWhirlpools(dt, time, boat, toast);
 
   // stress-free collision: slide around pillars / buoy
   for (const c of COLLIDERS) {
@@ -741,22 +672,7 @@ function update(dt: number) {
   }
 
   gulls.update(dt, boat.x, boat.y);
-  // storms come and go on their own
-  if (!stormOn && time > stormNext) {
-    stormOn = true;
-    stormEnd = time + rand(...STORM_LENGTH);
-    toast('— 空が暗くなってきた。雨だ —', 3);
-  } else if (stormOn && time > stormEnd) {
-    stormOn = false;
-    stormNext = time + rand(...STORM_GAP);
-    toast('— 雨が上がった —', 2.4);
-  }
-  storm += ((stormOn ? 1 : 0) - storm) * Math.min(1, dt * 0.25);
-  sound.setRain(storm);
-  if (storm > 0.05) {
-    const n = Math.floor(storm * 40 * dt + Math.random());
-    for (let i = 0; i < n; i++) addParticle('drop', boat.x + rand(-90, 90), boat.y + rand(-60, 60), rand(0.4, 0.7), 0.1);
-  }
+  updateStorm(dt, time, boat, toast, (v) => sound.setRain(v));
   smallFish.update(dt, boat.x, boat.y);
   drift.update(dt, boat, BOAT_R);
 
@@ -844,20 +760,7 @@ function update(dt: number) {
   sound.setEngine(Math.abs(boat.speed) / MAX_SPEED);
 
   // ---- particles
-  // in-place compaction keeps draw order and is O(n); the oldest are dropped past the cap
-  const drop = Math.max(0, parts.length - MAX_PARTS);
-  let alive = 0;
-  for (let i = drop; i < parts.length; i++) {
-    const p = parts[i];
-    p.life += dt;
-    if (p.life >= p.max) continue;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.vx *= 1 - dt * 0.6;
-    p.vy *= 1 - dt * 0.6;
-    parts[alive++] = p;
-  }
-  parts.length = alive;
+  updateParticles(dt);
   for (let i = sonars.length - 1; i >= 0; i--) {
     sonars[i].t += dt;
     if (sonars[i].t > 3.8) sonars.splice(i, 1);
@@ -1096,8 +999,8 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
   const x1 = Math.ceil((cx + hw - drift) / C) + 1;
   const y0 = Math.floor((cy - hh) / C) - 1;
   const y1 = Math.ceil((cy + hh) / C) + 1;
-  const amp = 0.35 + storm * 0.5;
-  const spd = 1.5 + storm * 2;
+  const amp = 0.35 + weather.storm * 0.5;
+  const spd = 1.5 + weather.storm * 2;
   const paths: Path2D[] = Array.from({ length: BUCKETS }, () => new Path2D());
   for (let i = x0; i <= x1; i++) {
     for (let j = y0; j <= y1; j++) {
@@ -1123,7 +1026,7 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
   g.lineCap = 'round';
   g.strokeStyle = '#d4eef6';
   for (let k = 0; k < BUCKETS; k++) {
-    g.globalAlpha = (0.04 + 0.09 * ((k + 0.5) / BUCKETS)) * (1 + storm * 1.6);
+    g.globalAlpha = (0.04 + 0.09 * ((k + 0.5) / BUCKETS)) * (1 + weather.storm * 1.6);
     g.stroke(paths[k]);
   }
   // drifting plankton specks
@@ -1152,150 +1055,6 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
     g.fill(specks[k]);
   }
   g.globalAlpha = 1;
-}
-function drawWhirls() {
-  for (const w of WHIRLS) {
-    if (w.s < 0.02) continue;
-    const q = rel(w.x, w.y);
-    if (Math.abs(q.x - boat.x) > 200 / zoom + WHIRL_R || Math.abs(q.y - boat.y) > 200 / zoom + WHIRL_R) continue;
-    const s = w.s;
-    const R = WHIRL_R;
-    // churned water around a sunken bowl
-    const bowl = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, R);
-    bowl.addColorStop(0, `rgba(0,5,12,${0.9 * s})`);
-    bowl.addColorStop(0.18, `rgba(2,12,24,${0.62 * s})`);
-    bowl.addColorStop(0.34, `rgba(40,95,115,${0.12 * s})`);
-    bowl.addColorStop(0.65, `rgba(150,205,215,${0.16 * s})`);
-    bowl.addColorStop(1, 'rgba(150,205,215,0)');
-    g.fillStyle = bowl;
-    g.beginPath();
-    g.arc(q.x, q.y, R, 0, TAU);
-    g.fill();
-
-    g.lineCap = 'round';
-    // three broad, soft spiral arms (filled ribbons, wider outside)
-    const spin = time * 0.55;
-    for (let arm = 0; arm < 3; arm++) {
-      const base = (arm / 3) * TAU - spin;
-      const outer: Vec[] = [];
-      const inner: Vec[] = [];
-      for (let k = 0; k <= 26; k++) {
-        const r = 6 + (k / 26) * (R - 8);
-        const a = base + Math.log(r / 6) * 1.9;
-        const wdt = 0.6 + (r / R) * 5.5;
-        outer.push({ x: q.x + Math.cos(a) * (r + wdt), y: q.y + Math.sin(a) * (r + wdt) });
-        inner.push({ x: q.x + Math.cos(a + 0.12) * r, y: q.y + Math.sin(a + 0.12) * r });
-      }
-      g.beginPath();
-      outer.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
-      for (let i = inner.length - 1; i >= 0; i--) g.lineTo(inner[i].x, inner[i].y);
-      g.closePath();
-      g.fillStyle = `rgba(205,236,242,${0.24 * s})`;
-      g.fill();
-    }
-    // foam streaks that spiral inward, faster near the eye
-    for (let i = 0; i < 170; i++) {
-      const h1 = hash2(i, 91);
-      const h2 = hash2(i, 37);
-      const life = (time * 0.09 + h1) % 1; // 0 = outer edge, 1 = swallowed
-      const r = R * 0.95 - life * (R * 0.95 - 5);
-      const a = h2 * TAU - time * (9 / (r + 4)) - Math.log(r / 5) * 1.9;
-      const len = Math.min(1.1, (2 + r * 0.12) / r);
-      const fade = Math.sin(life * Math.PI) * s;
-      g.strokeStyle = `rgba(236,248,252,${0.75 * fade})`;
-      g.lineWidth = 0.25 + 0.6 * (1 - life);
-      // a short piece of spiral: the radius shrinks along the streak
-      g.beginPath();
-      for (let j = 0; j <= 5; j++) {
-        const f = j / 5;
-        const rr = r * (1 - 0.22 * f);
-        const aa = a + len * f;
-        const px = q.x + Math.cos(aa) * rr;
-        const py = q.y + Math.sin(aa) * rr;
-        if (j) g.lineTo(px, py);
-        else g.moveTo(px, py);
-      }
-      g.stroke();
-    }
-    // bright lip around the funnel
-    g.strokeStyle = `rgba(235,248,252,${0.55 * s})`;
-    g.lineWidth = 0.7;
-    g.beginPath();
-    g.arc(q.x, q.y, 5.5 + Math.sin(time * 2.2) * 0.4, 0, TAU);
-    g.stroke();
-    g.strokeStyle = `rgba(235,248,252,${0.25 * s})`;
-    g.lineWidth = 0.4;
-    g.beginPath();
-    g.arc(q.x, q.y, 9 + Math.sin(time * 1.7 + 1) * 0.6, 0, TAU);
-    g.stroke();
-  }
-}
-
-/** rain streaks and a darker sky, in screen space */
-function drawStorm() {
-  if (storm < 0.02) return;
-  g.fillStyle = `rgba(8,14,22,${0.3 * storm})`;
-  g.fillRect(0, 0, W, H);
-  const n = Math.floor(220 * storm);
-  g.strokeStyle = `rgba(205,222,235,${0.28 * storm})`;
-  g.lineWidth = 1;
-  g.beginPath();
-  for (let i = 0; i < n; i++) {
-    const hx = hash2(i, 7);
-    const hy = hash2(i, 13);
-    const len = 14 + hash2(i, 29) * 16;
-    const sp = 700 + hash2(i, 3) * 500;
-    const y = ((hy * (H + 60) + time * sp) % (H + 60)) - 30;
-    const x = ((((hx * (W + 80) - time * sp * 0.32) % (W + 80)) + W + 80) % (W + 80)) - 40;
-    g.moveTo(x, y);
-    g.lineTo(x - len * 0.32, y + len);
-  }
-  g.stroke();
-}
-
-function drawParticles() {
-  g.lineCap = 'round';
-  for (const p of parts) {
-    const q = rel(p.x, p.y);
-    const u = p.life / p.max;
-    if (p.kind === 'bubble') {
-      const r = p.r * (0.4 + u * 0.8);
-      g.strokeStyle = `rgba(215,242,250,${(1 - u) * 0.6})`;
-      g.lineWidth = 0.1;
-      g.beginPath();
-      g.arc(q.x, q.y, r, 0, TAU);
-      g.stroke();
-      if (u > 0.85) {
-        g.strokeStyle = `rgba(215,242,250,${(1 - u) * 1.4})`;
-        g.beginPath();
-        g.arc(q.x, q.y, r * 1.8, 0, TAU);
-        g.stroke();
-      }
-    } else if (p.kind === 'ripple') {
-      g.strokeStyle = `rgba(200,235,245,${(1 - u) * 0.32})`;
-      g.lineWidth = 0.22;
-      for (let k = 0; k < 2; k++) {
-        const r = p.r + u * (12 + k * 5);
-        g.beginPath();
-        g.ellipse(q.x, q.y, r, r * 0.92, 0.3, 0, TAU);
-        g.stroke();
-      }
-    } else if (p.kind === 'drop') {
-      g.strokeStyle = `rgba(220,240,248,${(1 - u) * 0.5})`;
-      g.lineWidth = 0.08;
-      g.beginPath();
-      g.arc(q.x, q.y, 0.15 + u * 1.1, 0, TAU);
-      g.stroke();
-    } else if (p.kind === 'blood') {
-      const r = p.r * (1 + u * 3);
-      g.globalAlpha = Math.min(1, u * 8) * (1 - u);
-      g.drawImage(BLOOD_SPRITE, q.x - r, q.y - r, r * 2, r * 2);
-      g.globalAlpha = 1;
-    } else if (p.kind === 'bait') {
-      g.fillStyle = `rgba(236,214,160,${(1 - u) * 0.85})`;
-      g.fillRect(q.x - p.r / 2, q.y - p.r / 2, p.r, p.r);
-    }
-  }
 }
 
 function drawWake() {
@@ -1505,9 +1264,9 @@ function render() {
   for (const c of creatures) drawCreature(c);
   smallFish.draw(g, rel, time);
   drawWaves(cx, cy, hw, hh);
-  drawWhirls();
+  drawWhirls(g, rel, boat, zoom, time);
   drift.draw(g, rel, time);
-  drawParticles();
+  drawParticles(g, rel);
   drawWake();
   drawSurfaceLandmarks();
   if (light) drawLight();
@@ -1516,7 +1275,7 @@ function render() {
   drawSonar();
   g.restore();
   if (vignette) g.drawImage(vignette, 0, 0, W, H);
-  drawStorm();
+  drawStorm(g, W, H, time);
   if (giantFx > 0.01) {
     const r = Math.hypot(W, H) / 2;
     const dk = g.createRadialGradient(W / 2, H / 2, r * 0.18, W / 2, H / 2, r);
@@ -1534,113 +1293,6 @@ function render() {
 const mini = $<HTMLCanvasElement>('minimap');
 const chartCv = $<HTMLCanvasElement>('chartCv');
 
-function lmIcon(x: CanvasRenderingContext2D, key: Landmark['key'], px: number, py: number, s: number) {
-  x.beginPath();
-  if (key === 'pillars') {
-    x.moveTo(px, py - s);
-    x.lineTo(px + s * 0.9, py + s * 0.7);
-    x.lineTo(px - s * 0.9, py + s * 0.7);
-    x.closePath();
-  } else if (key === 'buoy') {
-    x.arc(px, py, s * 0.75, 0, TAU);
-  } else if (key === 'vent') {
-    x.arc(px, py, s * 0.85, 0, TAU);
-    x.moveTo(px + s * 0.4, py);
-    x.arc(px, py, s * 0.4, 0, TAU);
-  } else {
-    x.moveTo(px, py - s);
-    x.lineTo(px + s * 0.8, py);
-    x.lineTo(px, py + s);
-    x.lineTo(px - s * 0.8, py);
-    x.closePath();
-  }
-  x.stroke();
-}
-
-function drawChart(c: HTMLCanvasElement, big: boolean) {
-  const x = c.getContext('2d')!;
-  const s = c.width;
-  const k = s / WORLD;
-  x.imageSmoothingEnabled = true;
-  x.drawImage(chart, 0, 0, s, s);
-  // current cell highlight
-  const ci = Math.floor(boat.x / CELL);
-  const cj = Math.floor(boat.y / CELL);
-  x.fillStyle = 'rgba(170,235,250,0.12)';
-  x.fillRect(ci * CELL * k, cj * CELL * k, CELL * k, CELL * k);
-  x.strokeStyle = 'rgba(160,225,240,0.6)';
-  x.lineWidth = big ? 2 : 1.5;
-  for (let i = 1; i < 4; i++) {
-    x.beginPath();
-    x.moveTo(i * CELL * k, 0);
-    x.lineTo(i * CELL * k, s);
-    x.moveTo(0, i * CELL * k);
-    x.lineTo(s, i * CELL * k);
-    x.stroke();
-  }
-  x.strokeRect(0, 0, s, s);
-  x.fillStyle = 'rgba(190,240,250,0.85)';
-  x.textAlign = 'center';
-  x.textBaseline = 'middle';
-  x.font = `500 ${Math.round(s * (big ? 0.04 : 0.075))}px "JetBrains Mono", monospace`;
-  for (let i = 0; i < 4; i++) {
-    x.fillText('ABCD'[i], (i + 0.5) * CELL * k, s * (big ? 0.045 : 0.07));
-    x.fillText(String(i + 1), s * (big ? 0.03 : 0.05), (i + 0.5) * CELL * k);
-  }
-  // whirlpools (spiral marks)
-  x.strokeStyle = big ? 'rgba(200,235,245,0.75)' : 'rgba(200,235,245,0.45)';
-  x.lineWidth = big ? 1.6 : 1.2;
-  for (const w of WHIRLS) {
-    const r = s * (big ? 0.022 : 0.035);
-    x.beginPath();
-    for (let a = 0; a < TAU * 2.2; a += 0.3) {
-      const rr = (r * a) / (TAU * 2.2);
-      const px = w.x * k + Math.cos(a) * rr;
-      const py = w.y * k + Math.sin(a) * rr;
-      if (a) x.lineTo(px, py);
-      else x.moveTo(px, py);
-    }
-    x.stroke();
-    if (big) {
-      x.fillStyle = 'rgba(200,235,245,0.75)';
-      x.font = `500 ${Math.round(s * 0.02)}px "Noto Sans JP", sans-serif`;
-      x.fillText('渦潮', w.x * k, w.y * k + s * 0.036);
-    }
-  }
-  // landmarks
-  x.strokeStyle = big ? 'rgba(230,248,252,0.9)' : 'rgba(230,248,252,0.55)';
-  x.lineWidth = big ? 2 : 1.5;
-  for (const l of LANDMARKS) {
-    lmIcon(x, l.key, l.x * k, l.y * k, s * (big ? 0.016 : 0.028));
-    if (big) {
-      x.fillStyle = 'rgba(225,245,250,0.85)';
-      x.font = `500 ${Math.round(s * 0.022)}px "Noto Sans JP", sans-serif`;
-      x.fillText(l.name, l.x * k, l.y * k + s * 0.038);
-    }
-  }
-  // boat
-  const bx = boat.x * k;
-  const by = boat.y * k;
-  const bs = s * (big ? 0.02 : 0.045);
-  x.save();
-  x.translate(bx, by);
-  x.rotate(boat.heading);
-  x.fillStyle = '#ffffff';
-  x.beginPath();
-  x.moveTo(bs, 0);
-  x.lineTo(-bs * 0.7, bs * 0.6);
-  x.lineTo(-bs * 0.4, 0);
-  x.lineTo(-bs * 0.7, -bs * 0.6);
-  x.closePath();
-  x.fill();
-  x.restore();
-  x.strokeStyle = `rgba(255,255,255,${0.3 + 0.3 * Math.sin(time * 4)})`;
-  x.lineWidth = 1.5;
-  x.beginPath();
-  x.arc(bx, by, bs * 1.8, 0, TAU);
-  x.stroke();
-}
-
 // ===========================================================================
 // HUD
 // ===========================================================================
@@ -1653,7 +1305,7 @@ function updateHud(dt: number) {
   $('sDepth').textContent = `${Math.round(depthAt(boat.x, boat.y))}m`;
   $('sBear').textContent = bearingOf(boat.heading);
   $('sSpd').textContent = `${(Math.abs(boat.speed) * 1.944).toFixed(1)}kn`;
-  drawChart(mini, false);
+  drawChart(mini, false, chart, boat, time);
 }
 function updateDexCount() {
   $('dexCount').textContent = `${foundCount()}/${SPECIES.length}`;
@@ -1684,7 +1336,7 @@ document.querySelectorAll<HTMLElement>('.modal').forEach((m) =>
 function openChart() {
   if (!started) return;
   openModal('chartModal');
-  drawChart(chartCv, true);
+  drawChart(chartCv, true, chart, boat, time);
 }
 
 function openDex() {
@@ -1694,54 +1346,6 @@ function openDex() {
   openModal('dexModal');
 }
 
-const CROWN_ORDER: Crown[] = ['maxGold', 'maxSilver', 'minGold', 'minSilver'];
-/** tiny element helper (text is always set via textContent) */
-function h(tag: string, cls = '', text = ''): HTMLElement {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
-}
-function crownBadges(c?: Partial<Record<Crown, number>>): HTMLElement | null {
-  const got = CROWN_ORDER.filter((k) => c?.[k]);
-  if (!got.length) return null;
-  const box = h('div', 'crowns');
-  for (const k of got) {
-    const n = c?.[k] ?? 0;
-    box.append(h('span', `crown ${k.endsWith('Gold') ? 'gold' : 'silver'}`, CROWN_LABEL[k] + (n > 1 ? ` ×${n}` : '')));
-  }
-  return box;
-}
-
-function renderDex() {
-  const save = getSave();
-  const list = $('dexList');
-  list.replaceChildren();
-  for (const sp of SPECIES) {
-    const e = save.dex[sp.id];
-    const el = h('div', 'dex-item' + (e ? ' found' : ''));
-    const thumb = h('div', 'thumb');
-    if (e) {
-      if (e.shot && e.shot.startsWith('data:image/')) {
-        const img = document.createElement('img');
-        img.src = e.shot;
-        img.alt = '';
-        thumb.append(img);
-      }
-      thumb.append(h('span', 'no', `No.${pad(sp.no, 2)}`));
-      const size = h('div', 'meta', '最大 ');
-      size.append(h('b', '', `${e.max.toFixed(1)}m`), ' ・ 最小 ', h('b', '', `${e.min.toFixed(1)}m`));
-      el.append(thumb, h('div', 'name', sp.name), size, h('div', 'meta', `観測 ${e.count}回`));
-      const crowns = crownBadges(e.crowns);
-      if (crowns) el.append(crowns);
-    } else {
-      thumb.append(h('span', 'q', '？？？'), h('span', 'no', `No.${pad(sp.no, 2)}`));
-      el.append(thumb, h('div', 'name', '？？？'), h('div', 'hint', sp.hint));
-    }
-    list.append(el);
-  }
-  $('dexRate').textContent = `${foundCount()}/${SPECIES.length}`;
-}
 $('guideBtn').addEventListener('click', () => {
   closeModal();
   openModal('tutorialModal');
@@ -1758,10 +1362,6 @@ $('resetBtn').addEventListener('click', () => {
 // camera / observation card
 // ===========================================================================
 let shooting = false;
-let cardBlob: Blob | null = null;
-let cardUrl = '';
-let shareText = '';
-let cardName = '';
 
 function capturePhoto(): HTMLCanvasElement {
   const out = document.createElement('canvas');
@@ -1820,13 +1420,7 @@ async function takePhoto() {
       return;
     }
     // open the result sheet right away ("developing..."); the open modal also pauses the game loop
-    const holder = $('cardImg');
-    const ph = document.createElement('div');
-    ph.id = 'cardImg';
-    ph.className = 'developing';
-    holder.replaceWith(ph);
-    $('cardMsg').textContent = '現像中…';
-    setCardActions(false);
+    beginDeveloping();
     openModal('cardModal');
     // give the browser a moment to paint the sheet before the heavy work
     await new Promise((r) => setTimeout(r, 30));
@@ -1864,75 +1458,23 @@ async function takePhoto() {
       date,
     });
     const T3 = performance.now();
-    // show the canvas itself; JPEG encoding happens afterwards for share / save
-    card.id = 'cardImg';
-    card.setAttribute('role', 'img');
-    card.setAttribute('aria-label', '観測記録カード');
-    $('cardImg').replaceWith(card);
     if (import.meta.env.DEV)
       console.info(
         `PHOTO capture ${(T1 - T0).toFixed(0)}ms record ${(T2 - T1).toFixed(0)}ms fonts ${cardTimings.fonts.toFixed(0)}ms draw ${cardTimings.draw.toFixed(0)}ms card ${(T3 - T2).toFixed(0)}ms shown ${(performance.now() - T0).toFixed(0)}ms`,
       );
-    cardBlob = null;
-    if (cardUrl) URL.revokeObjectURL(cardUrl);
-    cardUrl = '';
-    cardName = `deepshadow_${pad(rec.logNo, 4)}_${sp.id}.jpg`;
-    cardBlobP = new Promise<Blob | null>((r) => card.toBlob(r, 'image/jpeg', 0.92)).then((b) => {
-      cardBlob = b;
-      cardUrl = b ? URL.createObjectURL(b) : card.toDataURL('image/jpeg', 0.92);
-      $('shareBtn').hidden = !canShareFile();
-      setCardActions(true);
-      return b;
-    });
     const crownTxt = crown ? `【${CROWN_LABEL[crown]}】` : '';
-    shareText = `${zoneOf(depth)}で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m${crownTxt}（${area}／水深${depth}m）\n#DEEPSHADOW`;
+    const shareText = `${zoneOf(depth)}で「${sp.name}」の影を観測。推定体長 ${subj.size.toFixed(1)}m${crownTxt}（${area}／水深${depth}m）\n#DEEPSHADOW`;
     const lines = [`観測記録 #${pad(rec.logNo, 4)}`, `${sp.name} ／ 推定 ${subj.size.toFixed(1)}m`];
     if (rec.isNew) lines.push('図鑑に新しく登録されました。');
     if (crown) lines.push(`${CROWN_LABEL[crown]}の個体です${rec.newCrown ? '（初獲得）' : ''}。`);
     if (rec.isMax) lines.push('最大記録を更新しました。');
     if (rec.isMin) lines.push('最小記録を更新しました。');
     $('cardMsg').textContent = lines.join('\n');
+    presentCard(card, `deepshadow_${pad(rec.logNo, 4)}_${sp.id}.jpg`, shareText);
   } finally {
     shooting = false;
   }
 }
-
-let cardBlobP: Promise<Blob | null> | null = null;
-function setCardActions(on: boolean) {
-  for (const id of ['shareBtn', 'saveBtn']) ($(id) as HTMLButtonElement).disabled = !on;
-}
-
-function cardFile() {
-  return cardBlob ? new File([cardBlob], cardName, { type: 'image/jpeg' }) : null;
-}
-function canShareFile() {
-  const f = cardFile();
-  return !!(f && navigator.canShare && navigator.canShare({ files: [f] }));
-}
-$('shareBtn').addEventListener('click', async () => {
-  if (!cardBlob && cardBlobP) await cardBlobP;
-  const f = cardFile();
-  if (!f) return;
-  try {
-    await navigator.share({ files: [f], text: `${shareText}\n${location.href}`, title: 'DEEP SHADOW' });
-  } catch {
-    /* user cancelled */
-  }
-});
-$('saveBtn').addEventListener('click', async () => {
-  if (!cardUrl && cardBlobP) await cardBlobP;
-  if (!cardUrl) return;
-  const a = document.createElement('a');
-  a.href = cardUrl;
-  a.download = cardName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-});
-$('xBtn').addEventListener('click', () => {
-  const u = `https://x.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(location.href)}`;
-  window.open(u, '_blank', 'noopener');
-});
 
 // ===========================================================================
 // input
@@ -2337,8 +1879,7 @@ if (import.meta.env.DEV) {
         for (let i = 0; i < 3; i++) drift.spawn(boat.x, boat.y, rand(12, 30));
       },
       startStorm: () => {
-        stormNext = 0;
-        storm = 1;
+        forceStorm();
       },
       setBoat: (x, y) => {
         boat.x = x;
