@@ -100,7 +100,9 @@ export function drawWhirls(g: CanvasRenderingContext2D, rel: (x: number, y: numb
       g.fillStyle = `rgba(205,236,242,${0.24 * s})`;
       g.fill();
     }
-    // foam streaks that spiral inward, faster near the eye
+    // foam streaks that spiral inward, faster near the eye (batched into 5 Path2D buckets)
+    const FOAM_BUCKETS = 5;
+    const foamPaths: Path2D[] = Array.from({ length: FOAM_BUCKETS }, () => new Path2D());
     for (let i = 0; i < 170; i++) {
       const h1 = hash2(i, 91);
       const h2 = hash2(i, 37);
@@ -108,33 +110,47 @@ export function drawWhirls(g: CanvasRenderingContext2D, rel: (x: number, y: numb
       const r = R * 0.95 - life * (R * 0.95 - 5);
       const a = h2 * TAU - time * (9 / (r + 4)) - Math.log(r / 5) * 1.9;
       const len = Math.min(1.1, (2 + r * 0.12) / r);
-      const fade = Math.sin(life * Math.PI) * s;
-      g.strokeStyle = `rgba(236,248,252,${0.75 * fade})`;
-      g.lineWidth = 0.25 + 0.6 * (1 - life);
+      const fade = Math.sin(life * Math.PI);
+      const b = Math.min(FOAM_BUCKETS - 1, Math.floor(fade * FOAM_BUCKETS));
+      const path = foamPaths[b];
       // a short piece of spiral: the radius shrinks along the streak
-      g.beginPath();
       for (let j = 0; j <= 5; j++) {
         const f = j / 5;
         const rr = r * (1 - 0.22 * f);
         const aa = a + len * f;
         const px = q.x + Math.cos(aa) * rr;
         const py = q.y + Math.sin(aa) * rr;
-        if (j) g.lineTo(px, py);
-        else g.moveTo(px, py);
+        if (j) path.lineTo(px, py);
+        else path.moveTo(px, py);
       }
+    }
+    for (let b = 0; b < FOAM_BUCKETS; b++) {
+      const k = (b + 0.5) / FOAM_BUCKETS;
+      g.strokeStyle = `rgba(236,248,252,${0.72 * k * s})`;
+      g.lineWidth = 0.3 + 0.45 * k;
+      g.stroke(foamPaths[b]);
+    }
+    // broken swirling arcs around the funnel lip (more organic than rigid full circles)
+    for (let k = 0; k < 4; k++) {
+      const a0 = -time * 1.85 + k * (TAU / 4) + Math.sin(time * 1.1 + k) * 0.25;
+      const span = 0.85 + 0.35 * Math.sin(time * 1.6 + k * 2.1);
+      const rad = 5.4 + 0.55 * Math.sin(time * 2.2 + k * 1.5);
+      g.strokeStyle = `rgba(235,248,252,${(0.45 + 0.15 * Math.sin(time * 2 + k)) * s})`;
+      g.lineWidth = 0.65;
+      g.beginPath();
+      g.arc(q.x, q.y, rad, a0, a0 + span);
       g.stroke();
     }
-    // bright lip around the funnel
-    g.strokeStyle = `rgba(235,248,252,${0.55 * s})`;
-    g.lineWidth = 0.7;
-    g.beginPath();
-    g.arc(q.x, q.y, 5.5 + Math.sin(time * 2.2) * 0.4, 0, TAU);
-    g.stroke();
-    g.strokeStyle = `rgba(235,248,252,${0.25 * s})`;
-    g.lineWidth = 0.4;
-    g.beginPath();
-    g.arc(q.x, q.y, 9 + Math.sin(time * 1.7 + 1) * 0.6, 0, TAU);
-    g.stroke();
+    for (let k = 0; k < 3; k++) {
+      const a0 = -time * 1.25 + k * (TAU / 3) + 0.4;
+      const span = 1.05 + 0.3 * Math.cos(time * 1.3 + k);
+      const rad = 8.8 + 0.7 * Math.sin(time * 1.7 + k * 2);
+      g.strokeStyle = `rgba(235,248,252,${0.26 * s})`;
+      g.lineWidth = 0.42;
+      g.beginPath();
+      g.arc(q.x, q.y, rad, a0, a0 + span);
+      g.stroke();
+    }
   }
 }
 

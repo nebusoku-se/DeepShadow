@@ -505,7 +505,8 @@ export class TitleScene {
   private spawnShadow() {
     const id = this.order[this.next++ % this.order.length];
     const def = specById(id);
-    const size = id === 'whale' ? def.max * rand(1.8, 2.2) : def.max * rand(0.85, 1);
+    // the title whale has its own fixed scale (its on-screen pace depends on it), independent of in-game sizes
+    const size = id === 'whale' ? 118 * rand(0.9, 1.1) : def.max * rand(0.85, 1);
     // the colossal whale spans massively across the water column, even behind the title text
     const span = id === 'serpent' ? 0.72 : id === 'plesio' ? 0.95 : id === 'whale' ? 1.25 : 0.6;
     this.ppm = (Math.min(this.W, 1100) * (this.W > this.H ? 1.18 : 1.38)) / (size * (1 / span));

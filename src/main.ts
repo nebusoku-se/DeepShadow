@@ -162,11 +162,11 @@ const RARE_MSG: Record<SpeciesId, string> = {
   ray: '— 影が、いくつも連なっている —',
   shark: '— 海面に赤い染みが広がっている —',
   whale: '— 規格外の巨影が、真下を通る —',
-  squid: '— 細長い影が、群れている —',
-  octopus: '— 腕の先が、ぼんやりと光っている —',
+  squid: '— 細長い影が群れている —',
+  octopus: '— 腕の先がぼんやり光っている —',
   serpent: '— 深みで、何かが青白く光った —',
   plesio: '— 影が、二つ —',
-  school: '— 海そのものが、黒く渦巻いている —',
+  school: '— 海そのものが黒く渦巻いている —',
   hammer: '— 異様な頭の影が、群れで泳いでいる —',
   whaleshark: '— 大きな影に、小さな影が寄り添う —',
 };
@@ -560,7 +560,7 @@ function emitSonar() {
       reacted = true;
     }
   } else if (!nearAny) {
-    reacted = trigger('whale', boat.x, boat.y, '音', '— 低い響きが、返ってくる —');
+    reacted = trigger('whale', boat.x, boat.y, '音', '— 低い響きが返ってくる —');
   }
   if (!reacted) later(1.3, () => toast('SONAR ─ 反応なし', 1.6));
 }
@@ -977,6 +977,35 @@ function drawCreature(c: Creature) {
 /** quantised alpha buckets so many small marks share a single path / draw call */
 const BUCKETS = 5;
 function drawWaves(cx: number, cy: number, hw: number, hh: number) {
+  // delicate sunlit caustics shimmer in shallow water only (fades out cleanly past ~85m)
+  const shallowK = clamp((85 - depthAt(cx, cy)) / 55, 0, 1) * (1 - weather.storm * 0.75);
+  if (shallowK > 0.02) {
+    const SC = 28;
+    const SN = Math.round(WORLD / SC);
+    const sx0 = Math.floor((cx - hw) / SC) - 1;
+    const sx1 = Math.ceil((cx + hw) / SC) + 1;
+    const sy0 = Math.floor((cy - hh) / SC) - 1;
+    const sy1 = Math.ceil((cy + hh) / SC) + 1;
+    const caustics = new Path2D();
+    for (let i = sx0; i <= sx1; i++) {
+      for (let j = sy0; j <= sy1; j++) {
+        const hi = ((i % SN) + SN) % SN;
+        const hj = ((j % SN) + SN) % SN;
+        const h = hash2(hi + 19, hj + 43);
+        if (h > 0.42) continue;
+        const x = i * SC + hash2(hi, hj + 29) * SC + Math.sin(time * 0.45 + h * 30) * 2.2;
+        const y = j * SC + hash2(hi + 61, hj) * SC + Math.cos(time * 0.38 + h * 25) * 1.8;
+        const rx = 3.2 + h * 7.5 + Math.sin(time * 0.9 + h * 40) * 1.1;
+        const ry = rx * (0.28 + 0.12 * Math.cos(time * 0.7 + h * 15));
+        const rot = (h - 0.2) * 1.4 + Math.sin(time * 0.25 + h * 10) * 0.15;
+        caustics.moveTo(x + Math.cos(rot) * rx, y + Math.sin(rot) * rx);
+        caustics.ellipse(x, y, rx, ry, rot, 0, TAU);
+      }
+    }
+    g.fillStyle = `rgba(145,228,235,${0.055 * shallowK})`;
+    g.fill(caustics);
+  }
+
   const C = 12.5;
   const N = WORLD / C;
   const drift = (time * 0.9) % WORLD;
@@ -987,6 +1016,7 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
   const amp = 0.35 + weather.storm * 0.5;
   const spd = 1.5 + weather.storm * 2;
   const paths: Path2D[] = Array.from({ length: BUCKETS }, () => new Path2D());
+  const caps = weather.storm > 0.15 ? new Path2D() : null;
   for (let i = x0; i <= x1; i++) {
     for (let j = y0; j <= y1; j++) {
       const hi = ((i % N) + N) % N;
@@ -996,14 +1026,25 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
       const x = i * C + hash2(hi + 101, hj) * C + drift;
       const y = j * C + hash2(hi, hj + 57) * C;
       const len = 3 + h * 14;
+      const tilt = (h - 0.2) * 0.55; // gentle angle variation
+      const ct = Math.cos(tilt);
+      const st = Math.sin(tilt);
       const flick = 0.5 + 0.5 * Math.sin(time * 0.7 + h * 40);
       const path = paths[Math.min(BUCKETS - 1, Math.floor(flick * BUCKETS))];
       for (let k = 0; k <= 10; k++) {
         const u = k / 10;
-        const px = x + (u - 0.5) * len;
-        const py = y + Math.sin(u * TAU * 1.2 + time * spd + h * 9) * amp * Math.sin(u * Math.PI);
+        const lx = (u - 0.5) * len;
+        const ly = Math.sin(u * TAU * 1.2 + time * spd + h * 9) * amp * Math.sin(u * Math.PI);
+        const px = x + lx * ct - ly * st;
+        const py = y + lx * st + ly * ct;
         if (k) path.lineTo(px, py);
         else path.moveTo(px, py);
+      }
+      // storm whitecap foam on prominent wave crests
+      if (caps && h < 0.14 && flick > 0.58) {
+        const clen = len * 0.32;
+        caps.moveTo(x - clen * 0.5 * ct, y - clen * 0.5 * st);
+        caps.lineTo(x + clen * 0.5 * ct, y + clen * 0.5 * st);
       }
     }
   }
@@ -1013,6 +1054,12 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
   for (let k = 0; k < BUCKETS; k++) {
     g.globalAlpha = (0.04 + 0.09 * ((k + 0.5) / BUCKETS)) * (1 + weather.storm * 1.6);
     g.stroke(paths[k]);
+  }
+  if (caps) {
+    g.globalAlpha = 0.24 * weather.storm;
+    g.lineWidth = 0.42;
+    g.strokeStyle = '#e8f7fb';
+    g.stroke(caps);
   }
   // drifting plankton specks
   const M = 110;
@@ -1043,6 +1090,33 @@ function drawWaves(cx: number, cy: number, hw: number, hh: number) {
 }
 
 function drawWake() {
+  // speed-reactive white bow wave parting off the prow
+  const spdK = clamp(boat.speed / 8, 0, 1);
+  if (started && spdK > 0.12) {
+    const ch = Math.cos(boat.heading);
+    const sh = Math.sin(boat.heading);
+    const bowX = boat.x + ch * 5.0;
+    const bowY = boat.y + sh * 5.0;
+    const nx = -sh;
+    const ny = ch;
+    const reach = 2.6 + spdK * 2.8;
+    const spread = 1.6 + spdK * 1.4;
+    const wig = Math.sin(time * 11) * 0.16;
+    g.lineCap = 'round';
+    g.strokeStyle = `rgba(238,250,254,${0.48 * spdK})`;
+    g.lineWidth = 0.32 + spdK * 0.24;
+    g.beginPath();
+    for (const side of [-1, 1]) {
+      g.moveTo(bowX, bowY);
+      g.quadraticCurveTo(
+        bowX - ch * reach * 0.45 + nx * side * (spread * 0.52 + wig),
+        bowY - sh * reach * 0.45 + ny * side * (spread * 0.52 + wig),
+        bowX - ch * reach + nx * side * spread,
+        bowY - sh * reach + ny * side * spread,
+      );
+    }
+    g.stroke();
+  }
   if (wake.length < 2) return;
   g.lineCap = 'round';
   const layers: [number, number, number, number][] = [
@@ -1080,6 +1154,31 @@ function drawWake() {
       g.lineWidth = lw + age * 0.25;
       g.stroke(paths[k]);
     }
+  }
+  // soft center stern prop-wash foam band
+  const propPaths: Path2D[] = Array.from({ length: 4 }, () => new Path2D());
+  const propFades = new Array(4).fill(0);
+  const PROP_LIFE = 2.2;
+  for (let i = 1; i < wake.length; i++) {
+    const a = wake[i - 1];
+    const b = wake[i];
+    const age = time - b.t;
+    const fade = Math.pow(Math.max(0, 1 - age / PROP_LIFE), 1.8) * Math.min(1, b.s / 8);
+    if (fade <= 0.01) continue;
+    const pa = rel(a.x, a.y);
+    const pb = rel(b.x, b.y);
+    if (Math.abs(pa.x - pb.x) > 20 || Math.abs(pa.y - pb.y) > 20) continue;
+    const k = Math.min(3, Math.floor((age / PROP_LIFE) * 4));
+    propPaths[k].moveTo(pa.x, pa.y);
+    propPaths[k].lineTo(pb.x, pb.y);
+    propFades[k] = Math.max(propFades[k], fade);
+  }
+  for (let k = 0; k < 4; k++) {
+    if (propFades[k] <= 0) continue;
+    const age = ((k + 0.5) / 4) * PROP_LIFE;
+    g.strokeStyle = `rgba(220,244,250,${0.18 * propFades[k]})`;
+    g.lineWidth = 1.0 + age * 0.85;
+    g.stroke(propPaths[k]);
   }
 }
 
@@ -1175,7 +1274,7 @@ function drawLight() {
   const h = boat.heading;
   g.save();
   g.globalCompositeOperation = 'lighter';
-  // fine particles drifting in the water catch the beam
+  // fine particles drifting in the water catch the beam (batched into alpha buckets)
   g.save();
   coneClip();
   const C = 2.5;
@@ -1184,6 +1283,7 @@ function drawLight() {
   const x1 = Math.ceil((bow.x + LIGHT_RANGE) / C);
   const y0 = Math.floor((bow.y - LIGHT_RANGE) / C);
   const y1 = Math.ceil((bow.y + LIGHT_RANGE) / C);
+  const dust: Path2D[] = Array.from({ length: BUCKETS }, () => new Path2D());
   for (let i = x0; i <= x1; i++) {
     for (let j = y0; j <= y1; j++) {
       const hi = ((i % N) + N) % N;
@@ -1193,20 +1293,29 @@ function drawLight() {
       const px = i * C + hash2(hi, hj + 5) * C + Math.sin(time * 0.4 + hv * 50) * 0.6;
       const py = j * C + hash2(hi + 9, hj) * C + Math.cos(time * 0.33 + hv * 70) * 0.6;
       const dd = Math.hypot(px - bow.x, py - bow.y);
+      if (dd >= LIGHT_RANGE) continue;
       const tw = 0.5 + 0.5 * Math.sin(time * 2 + hv * 90);
-      g.fillStyle = `rgba(255,232,190,${(1 - dd / LIGHT_RANGE) * (0.25 + 0.45 * tw)})`;
-      const s = 0.08 + hv * 0.9;
-      g.fillRect(px - s / 2, py - s / 2, s, s);
+      const a = (1 - dd / LIGHT_RANGE) * (0.25 + 0.45 * tw);
+      const b = Math.min(BUCKETS - 1, Math.floor((a / 0.7) * BUCKETS));
+      const s = 0.08 + hv * 0.85;
+      dust[b].rect(px - s / 2, py - s / 2, s, s);
     }
   }
+  for (let k = 0; k < BUCKETS; k++) {
+    g.fillStyle = `rgba(255,232,190,${0.7 * ((k + 0.5) / BUCKETS)})`;
+    g.fill(dust[k]);
+  }
   g.restore();
+  // soft feathered multi-layer cone so the left/right edges dissolve smoothly into the sea
   for (const [range, half, a0] of [
-    [LIGHT_RANGE, LIGHT_HALF, 0.3],
-    [48, 0.24, 0.22],
+    [LIGHT_RANGE * 1.06, LIGHT_HALF * 1.28, 0.09],
+    [LIGHT_RANGE, LIGHT_HALF * 1.04, 0.14],
+    [LIGHT_RANGE * 0.88, LIGHT_HALF * 0.76, 0.16],
+    [46, 0.22, 0.16],
   ] as const) {
     const rg = g.createRadialGradient(bow.x, bow.y, 0, bow.x, bow.y, range);
-    rg.addColorStop(0, `rgba(255,214,140,${a0})`);
-    rg.addColorStop(0.45, `rgba(240,190,110,${a0 * 0.45})`);
+    rg.addColorStop(0, `rgba(255,222,155,${a0})`);
+    rg.addColorStop(0.42, `rgba(242,194,116,${a0 * 0.48})`);
     rg.addColorStop(1, 'rgba(220,170,90,0)');
     g.fillStyle = rg;
     g.beginPath();
@@ -1215,6 +1324,15 @@ function drawLight() {
     g.closePath();
     g.fill();
   }
+  // warm lamp core glare right at the bow searchlight
+  const glare = g.createRadialGradient(bow.x, bow.y, 0, bow.x, bow.y, 4.2);
+  glare.addColorStop(0, 'rgba(255,244,210,0.65)');
+  glare.addColorStop(0.45, 'rgba(255,216,145,0.22)');
+  glare.addColorStop(1, 'rgba(255,200,120,0)');
+  g.fillStyle = glare;
+  g.beginPath();
+  g.arc(bow.x, bow.y, 4.2, 0, TAU);
+  g.fill();
   g.restore();
 }
 
