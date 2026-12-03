@@ -26,7 +26,7 @@ export const SPECIES: SpeciesDef[] = [
   { id: 'shark', no: 2, name: 'サメ型', min: 10, max: 25, segs: 16, chain: 1, speed: 6.5, wobAmp: 0.16, wobFreq: 2.2, maxVis: 0.85,
     where: '外洋（A3〜B3）', item: '餌', hint: 'A3〜B3付近で餌を撒くと、鋭い影が近づいてくる。', reaction: '餌への接近行動' },
   { id: 'whale', no: 3, name: 'クジラ型', min: 25, max: 45, segs: 16, chain: 1, speed: 3.6, wobAmp: 0.05, wobFreq: 0.5, maxVis: 0.9,
-    where: '外洋（全域）', item: '音', hint: '外洋で音を鳴らすと、低い響きとともに巨大な影が応える。', reaction: '音波への応答' },
+    where: '海のどこでも（ランドマーク付近以外）', item: '音', hint: '開けた海で音を鳴らすと、低い響きとともに巨大な影が応える。深い海ほど大きな個体が来る。', reaction: '音波への応答' },
   { id: 'squid', no: 4, name: 'イカ型', min: 20, max: 35, segs: 10, chain: 0.42, speed: 3.5, wobAmp: 0.08, wobFreq: 1.2, maxVis: 0.8,
     where: '深海（C3：観測ブイ）', item: 'ライト', hint: 'C3の点滅するブイ付近。強い光に引き寄せられる細長い影。', reaction: 'ライトへの走光反応' },
   { id: 'octopus', no: 5, name: 'タコ型', min: 30, max: 55, segs: 8, chain: 0.24, speed: 0.7, wobAmp: 0.2, wobFreq: 0.3, maxVis: 0.85,
@@ -40,7 +40,7 @@ export const SPECIES: SpeciesDef[] = [
   { id: 'hammer', no: 9, name: 'ハンマーヘッド型', min: 12, max: 24, segs: 16, chain: 1, speed: 5, wobAmp: 0.14, wobFreq: 1.8, maxVis: 0.85,
     where: '外洋（C1〜D1）', item: 'なし（徘徊）', hint: 'C1〜D1の北東の外洋。左右に張り出した頭の影が回遊している。', reaction: '回遊行動' },
   { id: 'whaleshark', no: 10, name: 'ジンベエ型', min: 15, max: 30, segs: 16, chain: 1, speed: 2.6, wobAmp: 0.07, wobFreq: 0.7, maxVis: 0.88,
-    where: '外洋（D2〜D3）', item: 'なし（徘徊）', hint: 'D2〜D3の東の外洋。斑点を散らした平たい頭の巨体が、ゆったり泳ぐ。', reaction: '海面直下での遊泳' },
+    where: '外洋〜深海（C4・D2・D3）', item: 'なし（徘徊）', hint: 'C4・D2・D3の南東の海。斑点を散らした平たい頭の巨体が、ゆったり泳ぐ。', reaction: '海面直下での遊泳' },
 ];
 export const specById = (id: SpeciesId) => SPECIES.find((s) => s.id === id)!;
 

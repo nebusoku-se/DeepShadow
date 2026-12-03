@@ -106,10 +106,25 @@ const WANDER: { id: SpeciesId; areas: string[]; every: [number, number]; max: nu
   { id: 'school', areas: ['A2', 'B2', 'A3', 'B3'], every: [6, 12], max: 1 },
   { id: 'shark', areas: ['A3', 'B3'], every: [18, 30], max: 1 },
   { id: 'hammer', areas: ['C1', 'D1'], every: [7, 13], max: 1 },
-  { id: 'whaleshark', areas: ['D2', 'D3'], every: [7, 13], max: 1 },
+  { id: 'whaleshark', areas: ['C4', 'D2', 'D3'], every: [7, 13], max: 1 },
 ];
 const wanderT: Partial<Record<SpeciesId, number>> = {};
 const RARE_P = 0.1;
+const RARE_KEY = 'deepshadow.rare.v1';
+const rareStats: Partial<Record<SpeciesId, { n: number; seen: boolean }>> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(RARE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+})();
+function saveRareStats() {
+  try {
+    localStorage.setItem(RARE_KEY, JSON.stringify(rareStats));
+  } catch {
+    /* ignore */
+  }
+}
 /** the colossal whale currently passing, if any */
 let giant: Creature | null = null;
 let giantFx = 0; // eased 0..1 strength of the darkening
@@ -191,8 +206,14 @@ function trigger(id: SpeciesId, x: number, y: number, trig: string, msg = '— �
 
 function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   const def = specById(id);
-  const rare = devRare || Math.random() < RARE_P;
+  // A: if a species' first three encounters brought no rare pattern, the third one is rare
+  const rs = rareStats[id] ?? { n: 0, seen: false };
+  const rare = devRare || Math.random() < RARE_P || (!rs.seen && rs.n >= 2 && trig !== 'debug');
+  rareStats[id] = { n: rs.n + 1, seen: rs.seen || rare };
+  saveRareStats();
   let size = rollSize(def);
+  // B: whales answering in shallow water are the smaller ones
+  if (id === 'whale' && !rare && depthAt(px, py) < 70) size = Math.round((def.min + (size - def.min) * 0.4) * 10) / 10;
   if (rare && id === 'whale') size = Math.round(def.max * rand(2.2, 3.2) * 10) / 10;
   if (rare && id === 'school') size = Math.round(size * 1.8 * 10) / 10;
   const p = rel(px, py);
@@ -464,7 +485,6 @@ function emitSonar() {
   sound.ping();
   pulse('sonarBtn');
   let reacted = false;
-  const depth = depthAt(boat.x, boat.y);
   const nearAny = LANDMARKS.some((l) => near(l, 120));
   if (near(LM.pillars, 55)) {
     reacted = trigger('plesio', LM.pillars.x, LM.pillars.y, '音', '— 岩柱の間で、音が奇妙に響いた —');
@@ -475,7 +495,7 @@ function emitSonar() {
       toast('…音が難破船に吸い込まれた。何かが聞いている');
       reacted = true;
     }
-  } else if (depth >= 90 && depth <= 460 && !nearAny) {
+  } else if (!nearAny) {
     reacted = trigger('whale', boat.x, boat.y, '音', '— 低い響きが、返ってくる —');
   }
   if (!reacted) window.setTimeout(() => toast('SONAR ─ 反応なし', 1.6), 1300);
