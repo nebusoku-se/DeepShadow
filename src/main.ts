@@ -1,9 +1,39 @@
+// fonts load asynchronously so their large @font-face CSS never blocks the first paint
+void import('./fonts');
 import './style.css';
 import {
-  WORLD, CELL, VIEW_M, TAU, clamp, rand, pick, wrap, wrapDelta, torusDist, angleDiff, areaOf, bearingOf, hash2, seeded, pad,
+  WORLD,
+  CELL,
+  VIEW_M,
+  TAU,
+  clamp,
+  rand,
+  pick,
+  wrap,
+  wrapDelta,
+  torusDist,
+  angleDiff,
+  areaOf,
+  bearingOf,
+  hash2,
+  seeded,
+  pad,
   type Vec,
 } from './util';
-import { depthAt, zoneOf, makeSeaTexture, makeChart, TEXN, LM, LANDMARKS, PILLAR_PTS, COLLIDERS, BUOY_R, WRECK_ANGLE, type Landmark } from './world';
+import {
+  depthAt,
+  zoneOf,
+  makeSeaTexture,
+  makeChart,
+  TEXN,
+  LM,
+  LANDMARKS,
+  PILLAR_PTS,
+  COLLIDERS,
+  BUOY_R,
+  WRECK_ANGLE,
+  type Landmark,
+} from './world';
 import { SPECIES, Creature, specById, drawSilhouette, rollSize, crownOf, CROWN_LABEL, type SpeciesId, type Crown } from './creatures';
 import { Sound } from './audio';
 import { getSave, record, resetSave, foundCount } from './store';
@@ -19,7 +49,11 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 // ===========================================================================
 const cv = $<HTMLCanvasElement>('sea');
 const g = cv.getContext('2d', { alpha: false })!;
-let W = 0, H = 0, DPR = 1, PPM = 4, BASE_PPM = 4;
+let W = 0,
+  H = 0,
+  DPR = 1,
+  PPM = 4,
+  BASE_PPM = 4;
 let zoom = 1;
 let zoomTarget = 1;
 /** canvas resolution cap; lowered automatically on devices that can't keep up */
@@ -41,10 +75,16 @@ function radialSprite(stops: [number, string][]): HTMLCanvasElement {
   x.fillRect(0, 0, 64, 64);
   return c;
 }
-const GLOW_SPRITE = radialSprite([[0, 'rgba(150,235,255,0.34)'], [1, 'rgba(120,220,255,0)']]);
-const BLOOD_SPRITE = radialSprite([[0, 'rgba(165,22,26,0.55)'], [0.7, 'rgba(130,14,20,0.33)'], [1, 'rgba(80,8,14,0)']]);
+const GLOW_SPRITE = radialSprite([
+  [0, 'rgba(150,235,255,0.34)'],
+  [1, 'rgba(120,220,255,0)'],
+]);
+const BLOOD_SPRITE = radialSprite([
+  [0, 'rgba(165,22,26,0.55)'],
+  [0.7, 'rgba(130,14,20,0.33)'],
+  [1, 'rgba(80,8,14,0)'],
+]);
 const chart = makeChart(480);
-
 
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, dprCap);
@@ -83,12 +123,28 @@ let started = false;
 let modal: HTMLElement | null = null;
 let light = false;
 
-interface Wake { x: number; y: number; a: number; t: number; s: number }
+interface Wake {
+  x: number;
+  y: number;
+  a: number;
+  t: number;
+  s: number;
+}
 const wake: Wake[] = [];
 let wakeAcc = 0;
 
 type PKind = 'bubble' | 'ripple' | 'bait' | 'blood' | 'drop';
-interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; r: number; kind: PKind; grp?: number }
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  r: number;
+  kind: PKind;
+  grp?: number;
+}
 const parts: Particle[] = [];
 const sonars: { x: number; y: number; t: number }[] = [];
 const MAX_EFFECTS = 5; // bait clouds / sonar rings alive at once
@@ -162,9 +218,11 @@ const RARE_MSG: Record<SpeciesId, string> = {
   whaleshark: '— 大きな影に、小さな影が寄り添う —',
 };
 let baitPos: Vec = { x: 0, y: 0 };
-let wreckSoundAt = -99, wreckBaitAt = -99;
+let wreckSoundAt = -99,
+  wreckBaitAt = -99;
 const lightAcc = { buoy: 0, vent: 0 };
-let lastBait = -9, lastSonar = -9;
+let lastBait = -9,
+  lastSonar = -9;
 let lastArea = '';
 const lmInside = new Set<string>();
 
@@ -247,7 +305,9 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   if (rare && id === 'school') size = Math.round(size * 1.8 * 10) / 10;
   const p = rel(px, py);
   const side = Math.random() < 0.5 ? 1 : -1;
-  let hx = p.x, hy = p.y, hd = rand(0, TAU);
+  let hx = p.x,
+    hy = p.y,
+    hd = rand(0, TAU);
   let c: Creature;
   /** roamers start out of view and pass close under the boat */
   const crossing = () => {
@@ -527,10 +587,12 @@ function dropBait() {
       reacted = true;
     }
   }
-  if (!reacted && (area === 'A3' || area === 'B3')) reacted = trigger('shark', baitPos.x, baitPos.y, '餌', '— 餌の匂いに、何かが近づいてくる —');
+  if (!reacted && (area === 'A3' || area === 'B3'))
+    reacted = trigger('shark', baitPos.x, baitPos.y, '餌', '— 餌の匂いに、何かが近づいてくる —');
   if (near(LM.wreck, 95)) {
     wreckBaitAt = time;
-    if (time - wreckSoundAt < 25) reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、大きな何かが蠢く —') || reacted;
+    if (time - wreckSoundAt < 25)
+      reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、大きな何かが蠢く —') || reacted;
     else if (!busy('octopus')) toast('…難破船の影の下で、何かが身じろぎした');
   }
   if (!reacted && !near(LM.wreck, 95)) toast('餌を撒いた', 1.6);
@@ -577,7 +639,7 @@ function update(dt: number) {
   runTimers();
 
   // ---- steering
-  let target = 0;
+  let target: number;
   const kU = keys.has('w') || keys.has('arrowup');
   const kD = keys.has('s') || keys.has('arrowdown');
   const kL = keys.has('a') || keys.has('arrowleft');
@@ -872,9 +934,19 @@ function drawUnderwater() {
   // sunken wreck (A4)
   const w = rel(LM.wreck.x, LM.wreck.y);
   const hullPts = [
-    { x: 30, y: 0 }, { x: 22, y: 6.5 }, { x: -24, y: 6.5 }, { x: -29, y: 4 }, { x: -29, y: -4 }, { x: -24, y: -6.5 }, { x: 22, y: -6.5 },
+    { x: 30, y: 0 },
+    { x: 22, y: 6.5 },
+    { x: -24, y: 6.5 },
+    { x: -29, y: 4 },
+    { x: -29, y: -4 },
+    { x: -24, y: -6.5 },
+    { x: 22, y: -6.5 },
   ];
-  for (const [s, a] of [[1.18, 0.1], [1.08, 0.14], [1, 0.22]]) {
+  for (const [s, a] of [
+    [1.18, 0.1],
+    [1.08, 0.14],
+    [1, 0.22],
+  ]) {
     g.fillStyle = `rgba(3,9,16,${a})`;
     pathPoly(hullPts, w.x, w.y, s, WRECK_ANGLE);
     g.fill();
@@ -975,7 +1047,7 @@ function drawCreature(c: Creature) {
     else for (let i = 2; i < 60; i += 2) for (const s of [-0.55, 0.55]) pts.push(c.bodyPoint(i / 63, s));
     const r = Math.max(0.9, c.size * 0.006);
     pts.forEach((pt, i) => {
-      g.globalAlpha = Math.min(1, v * (0.18 + 0.16 * Math.sin(time * 2.2 + i * 0.7)) / 0.34);
+      g.globalAlpha = Math.min(1, (v * (0.18 + 0.16 * Math.sin(time * 2.2 + i * 0.7))) / 0.34);
       g.drawImage(GLOW_SPRITE, pt.x - r, pt.y - r, r * 2, r * 2);
     });
     g.globalAlpha = 1;
@@ -1163,8 +1235,8 @@ function drawStorm() {
     const hy = hash2(i, 13);
     const len = 14 + hash2(i, 29) * 16;
     const sp = 700 + hash2(i, 3) * 500;
-    const y = (hy * (H + 60) + time * sp) % (H + 60) - 30;
-    const x = ((hx * (W + 80) - time * sp * 0.32) % (W + 80) + W + 80) % (W + 80) - 40;
+    const y = ((hy * (H + 60) + time * sp) % (H + 60)) - 30;
+    const x = ((((hx * (W + 80) - time * sp * 0.32) % (W + 80)) + W + 80) % (W + 80)) - 40;
     g.moveTo(x, y);
     g.lineTo(x - len * 0.32, y + len);
   }
@@ -1374,7 +1446,10 @@ function drawLight() {
     }
   }
   g.restore();
-  for (const [range, half, a0] of [[LIGHT_RANGE, LIGHT_HALF, 0.3], [48, 0.24, 0.22]] as const) {
+  for (const [range, half, a0] of [
+    [LIGHT_RANGE, LIGHT_HALF, 0.3],
+    [48, 0.24, 0.22],
+  ] as const) {
     const rg = g.createRadialGradient(bow.x, bow.y, 0, bow.x, bow.y, range);
     rg.addColorStop(0, `rgba(255,214,140,${a0})`);
     rg.addColorStop(0.45, `rgba(240,190,110,${a0 * 0.45})`);
@@ -1763,8 +1838,20 @@ async function takePhoto() {
     const note = `${area}海域${zone}にて未確認個体を視認。${sp.reaction}を確認後、${exit}。`;
     const date = new Date();
     const card = await buildCard({
-      photo, species: sp, size: subj.size, area, depth, count: rec.entry.count, logNo: rec.logNo,
-      isNew: rec.isNew, isMax: rec.isMax, isMin: rec.isMin, crown, rare: subj.rare, note, date,
+      photo,
+      species: sp,
+      size: subj.size,
+      area,
+      depth,
+      count: rec.entry.count,
+      logNo: rec.logNo,
+      isNew: rec.isNew,
+      isMax: rec.isMax,
+      isMin: rec.isMin,
+      crown,
+      rare: subj.rare,
+      note,
+      date,
     });
     const T3 = performance.now();
     // show the canvas itself; JPEG encoding happens afterwards for share / save
@@ -1773,7 +1860,9 @@ async function takePhoto() {
     card.setAttribute('aria-label', '観測記録カード');
     $('cardImg').replaceWith(card);
     if (import.meta.env.DEV)
-      console.info(`PHOTO capture ${(T1 - T0).toFixed(0)}ms record ${(T2 - T1).toFixed(0)}ms fonts ${cardTimings.fonts.toFixed(0)}ms draw ${cardTimings.draw.toFixed(0)}ms card ${(T3 - T2).toFixed(0)}ms shown ${(performance.now() - T0).toFixed(0)}ms`);
+      console.info(
+        `PHOTO capture ${(T1 - T0).toFixed(0)}ms record ${(T2 - T1).toFixed(0)}ms fonts ${cardTimings.fonts.toFixed(0)}ms draw ${cardTimings.draw.toFixed(0)}ms card ${(T3 - T2).toFixed(0)}ms shown ${(performance.now() - T0).toFixed(0)}ms`,
+      );
     cardBlob = null;
     if (cardUrl) URL.revokeObjectURL(cardUrl);
     cardUrl = '';
@@ -2225,11 +2314,12 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has('intro')) {
   setFlag(FLAG_TUTORIAL);
   startGame(true);
   const ff = Number(new URLSearchParams(location.search).get('ff') || 0);
-  if (ff) window.setTimeout(() => {
-    for (let k = 0; k < ff / 0.05; k++) update(0.05);
-  }, 1500);
+  if (ff)
+    window.setTimeout(() => {
+      for (let k = 0; k < ff / 0.05; k++) update(0.05);
+    }, 1500);
 }
-const dbg = !import.meta.env.DEV ? null : new URLSearchParams(location.search).get('spawn') as SpeciesId | null;
+const dbg = !import.meta.env.DEV ? null : (new URLSearchParams(location.search).get('spawn') as SpeciesId | null);
 if (dbg && SPECIES.some((s) => s.id === dbg)) {
   const q = new URLSearchParams(location.search);
   introOff = true;

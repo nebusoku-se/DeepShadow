@@ -45,10 +45,7 @@ async function fontsReady(text: string, wait = 1500) {
   if (!document.fonts) return;
   const specs = [`400 30px ${JP}`, `500 30px ${JP}`, `700 30px ${JP}`, `900 30px ${JP}`, `400 30px ${MONO}`, `700 30px ${MONO}`];
   try {
-    await Promise.race([
-      Promise.all(specs.map((s) => document.fonts.load(s, text))),
-      new Promise((r) => setTimeout(r, wait)),
-    ]);
+    await Promise.race([Promise.all(specs.map((s) => document.fonts.load(s, text))), new Promise((r) => setTimeout(r, wait))]);
   } catch {
     /* fall back to system fonts */
   }
@@ -57,8 +54,10 @@ async function fontsReady(text: string, wait = 1500) {
 function wrapText(g: CanvasRenderingContext2D, text: string, maxW: number) {
   const lines: string[] = [];
   let cur = '';
+  // kinsoku: punctuation and closing brackets never start a line
+  const noStart = '、。，．・：；！？」』）〕】ー…';
   for (const ch of text) {
-    if (g.measureText(cur + ch).width > maxW && cur) {
+    if (g.measureText(cur + ch).width > maxW && cur && !noStart.includes(ch)) {
       lines.push(cur);
       cur = ch;
     } else cur += ch;
@@ -68,7 +67,10 @@ function wrapText(g: CanvasRenderingContext2D, text: string, maxW: number) {
 }
 
 function bbox(polys: Poly[]) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
   for (const p of polys)
     for (const v of p) {
       x0 = Math.min(x0, v.x);
@@ -103,7 +105,8 @@ function tape(g: CanvasRenderingContext2D, x: number, y: number, rot: number) {
   g.rotate(rot);
   g.fillStyle = 'rgba(222,208,168,0.62)';
   g.beginPath();
-  const w = 150, h = 40;
+  const w = 150,
+    h = 40;
   g.moveTo(-w / 2, -h / 2);
   for (let i = 0; i <= 6; i++) g.lineTo(-w / 2 + (w * i) / 6, -h / 2 + (i % 2 ? 2 : -1));
   g.lineTo(w / 2 + 3, 0);
@@ -179,7 +182,12 @@ export async function buildCard(info: CardInfo): Promise<HTMLCanvasElement> {
   g.lineWidth = 2;
   const m = 26;
   const bl = 44;
-  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+  for (const [sx, sy] of [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ]) {
     const cx = (sx * pw) / 2 - sx * m;
     const cy = (sy * ph) / 2 - sy * m;
     g.beginPath();

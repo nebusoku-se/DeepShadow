@@ -2,9 +2,26 @@
 import { Creature, specById, drawSilhouette, sideBody, shape, angAt, tracePolys, type SpeciesId, type Poly } from './creatures';
 import { rand, seeded, TAU } from './util';
 
-interface Gull { x: number; y: number; s: number; v: number; ph: number }
-interface Mote { x: number; y: number; r: number; v: number; ph: number }
-interface Cloud { x: number; y: number; w: number; v: number }
+interface Gull {
+  x: number;
+  y: number;
+  s: number;
+  v: number;
+  ph: number;
+}
+interface Mote {
+  x: number;
+  y: number;
+  r: number;
+  v: number;
+  ph: number;
+}
+interface Cloud {
+  x: number;
+  y: number;
+  w: number;
+  v: number;
+}
 
 const pl = (u: number, k: number[][]) => {
   if (u <= k[0][0]) return k[0][1];
@@ -40,24 +57,92 @@ function sidePolys(c: Creature, inf: number, down: number): Poly[] {
       for (let i = 5; i < n * 0.86; i += 3) {
         const ww = w(i / (n - 1)) / L;
         const sp = 0.012 + 0.005 * Math.sin(i);
-        out.push(shape(P[i], angAt(P, i), [[0.004, -ww * 0.7], [-0.013, -(ww + sp)], [-0.011, -ww * 0.55]], L, fin, mir));
+        out.push(
+          shape(
+            P[i],
+            angAt(P, i),
+            [
+              [0.004, -ww * 0.7],
+              [-0.013, -(ww + sp)],
+              [-0.011, -ww * 0.55],
+            ],
+            L,
+            fin,
+            mir,
+          ),
+        );
       }
-      out.push(f(0.016, [[0, -0.012], [-0.04, -0.038], [-0.07, -0.044], [-0.03, -0.016]])); // mane
-      out.push(f(0.01, [[0.012, 0.006], [-0.02, 0.02], [-0.035, 0.012]])); // jaw
-      for (const u of [0.13, 0.2]) out.push(f(u, [[0, 0.012], [-0.025, 0.036], [-0.04, 0.032], [-0.02, 0.01]]));
-      out.push(f(1, [[0.004, 0], [-0.02, -0.02], [-0.04, 0], [-0.02, 0.02]]));
+      out.push(
+        f(0.016, [
+          [0, -0.012],
+          [-0.04, -0.038],
+          [-0.07, -0.044],
+          [-0.03, -0.016],
+        ]),
+      ); // mane
+      out.push(
+        f(0.01, [
+          [0.012, 0.006],
+          [-0.02, 0.02],
+          [-0.035, 0.012],
+        ]),
+      ); // jaw
+      for (const u of [0.13, 0.2])
+        out.push(
+          f(u, [
+            [0, 0.012],
+            [-0.025, 0.036],
+            [-0.04, 0.032],
+            [-0.02, 0.01],
+          ]),
+        );
+      out.push(
+        f(1, [
+          [0.004, 0],
+          [-0.02, -0.02],
+          [-0.04, 0],
+          [-0.02, 0.02],
+        ]),
+      );
       break;
     }
     case 'whale': {
       // colossal humpback/blue-whale side silhouette: massive arched head & chest,
       // small authentic dorsal hump, sweeping long pectoral flipper, broad flukes
       const top = (u: number) =>
-        L * pl(u, [[0, 0.028], [0.06, 0.072], [0.18, 0.098], [0.38, 0.104], [0.6, 0.078], [0.8, 0.036], [0.94, 0.018], [1, 0.012]]);
+        L *
+        pl(u, [
+          [0, 0.028],
+          [0.06, 0.072],
+          [0.18, 0.098],
+          [0.38, 0.104],
+          [0.6, 0.078],
+          [0.8, 0.036],
+          [0.94, 0.018],
+          [1, 0.012],
+        ]);
       const bot = (u: number) =>
-        L * pl(u, [[0, 0.025], [0.08, 0.076], [0.24, 0.112], [0.46, 0.094], [0.66, 0.056], [0.84, 0.024], [1, 0.011]]);
+        L *
+        pl(u, [
+          [0, 0.025],
+          [0.08, 0.076],
+          [0.24, 0.112],
+          [0.46, 0.094],
+          [0.66, 0.056],
+          [0.84, 0.024],
+          [1, 0.011],
+        ]);
       out.push(sideBody(P, top, bot, inf, down));
       // small curved dorsal fin / hump further back
-      out.push(f(0.64, [[0.032, -0.064], [0.004, -0.104], [-0.028, -0.112], [-0.044, -0.096], [-0.048, -0.062]]));
+      out.push(
+        f(0.64, [
+          [0.032, -0.064],
+          [0.004, -0.104],
+          [-0.028, -0.112],
+          [-0.044, -0.096],
+          [-0.048, -0.062],
+        ]),
+      );
       // long graceful sweeping pectoral flipper
       const fl = 0.018 * Math.sin(t * 0.75);
       out.push(
@@ -91,24 +176,113 @@ function sidePolys(c: Creature, inf: number, down: number): Poly[] {
       break;
     }
     case 'shark': {
-      const top = (u: number) => L * pl(u, [[0, 0.008], [0.06, 0.04], [0.22, 0.08], [0.5, 0.06], [0.85, 0.02], [1, 0.012]]);
-      const bot = (u: number) => L * pl(u, [[0, 0.008], [0.06, 0.03], [0.25, 0.06], [0.5, 0.04], [0.85, 0.015], [1, 0.01]]);
+      const top = (u: number) =>
+        L *
+        pl(u, [
+          [0, 0.008],
+          [0.06, 0.04],
+          [0.22, 0.08],
+          [0.5, 0.06],
+          [0.85, 0.02],
+          [1, 0.012],
+        ]);
+      const bot = (u: number) =>
+        L *
+        pl(u, [
+          [0, 0.008],
+          [0.06, 0.03],
+          [0.25, 0.06],
+          [0.5, 0.04],
+          [0.85, 0.015],
+          [1, 0.01],
+        ]);
       out.push(sideBody(P, top, bot, inf, down));
-      out.push(f(0.36, [[0.04, -0.07], [-0.02, -0.2], [-0.06, -0.19], [-0.07, -0.06]]));
-      out.push(f(0.72, [[0.01, -0.03], [-0.01, -0.07], [-0.03, -0.065], [-0.035, -0.025]]));
-      out.push(f(0.25, [[0.02, 0.05], [-0.06, 0.17], [-0.1, 0.17], [-0.05, 0.05]]));
-      out.push(f(1, [[0.03, 0], [-0.04, -0.2], [-0.08, -0.21], [-0.04, -0.01], [-0.04, 0.01], [-0.06, 0.12], [-0.03, 0.1]]));
+      out.push(
+        f(0.36, [
+          [0.04, -0.07],
+          [-0.02, -0.2],
+          [-0.06, -0.19],
+          [-0.07, -0.06],
+        ]),
+      );
+      out.push(
+        f(0.72, [
+          [0.01, -0.03],
+          [-0.01, -0.07],
+          [-0.03, -0.065],
+          [-0.035, -0.025],
+        ]),
+      );
+      out.push(
+        f(0.25, [
+          [0.02, 0.05],
+          [-0.06, 0.17],
+          [-0.1, 0.17],
+          [-0.05, 0.05],
+        ]),
+      );
+      out.push(
+        f(1, [
+          [0.03, 0],
+          [-0.04, -0.2],
+          [-0.08, -0.21],
+          [-0.04, -0.01],
+          [-0.04, 0.01],
+          [-0.06, 0.12],
+          [-0.03, 0.1],
+        ]),
+      );
       break;
     }
     case 'plesio':
     default: {
-      const top = (u: number) => L * pl(u, [[0, 0.012], [0.02, 0.02], [0.045, 0.012], [0.36, 0.018], [0.45, 0.06], [0.58, 0.08], [0.72, 0.055], [0.85, 0.02], [1, 0.004]]);
-      const bot = (u: number) => L * pl(u, [[0, 0.012], [0.02, 0.016], [0.045, 0.012], [0.36, 0.018], [0.45, 0.055], [0.58, 0.07], [0.72, 0.045], [0.85, 0.018], [1, 0.004]]);
+      const top = (u: number) =>
+        L *
+        pl(u, [
+          [0, 0.012],
+          [0.02, 0.02],
+          [0.045, 0.012],
+          [0.36, 0.018],
+          [0.45, 0.06],
+          [0.58, 0.08],
+          [0.72, 0.055],
+          [0.85, 0.02],
+          [1, 0.004],
+        ]);
+      const bot = (u: number) =>
+        L *
+        pl(u, [
+          [0, 0.012],
+          [0.02, 0.016],
+          [0.045, 0.012],
+          [0.36, 0.018],
+          [0.45, 0.055],
+          [0.58, 0.07],
+          [0.72, 0.045],
+          [0.85, 0.018],
+          [1, 0.004],
+        ]);
       out.push(sideBody(P, top, bot, inf, down));
       const f1 = 0.05 * Math.sin(t * 1.3);
       const f2 = 0.05 * Math.sin(t * 1.3 + 1.6);
-      out.push(f(0.47, [[0.02, 0.05], [-0.04 + f1, 0.2], [-0.1 + f1, 0.24], [-0.12 + f1, 0.21], [-0.04, 0.06]]));
-      out.push(f(0.69, [[0.02, 0.04], [-0.03 + f2, 0.16], [-0.08 + f2, 0.19], [-0.1 + f2, 0.17], [-0.03, 0.05]]));
+      out.push(
+        f(0.47, [
+          [0.02, 0.05],
+          [-0.04 + f1, 0.2],
+          [-0.1 + f1, 0.24],
+          [-0.12 + f1, 0.21],
+          [-0.04, 0.06],
+        ]),
+      );
+      out.push(
+        f(0.69, [
+          [0.02, 0.04],
+          [-0.03 + f2, 0.16],
+          [-0.08 + f2, 0.19],
+          [-0.1 + f2, 0.17],
+          [-0.03, 0.05],
+        ]),
+      );
       break;
     }
   }
@@ -121,9 +295,28 @@ function drawSideWhaleDetails(g: CanvasRenderingContext2D, c: Creature, down: nu
   const P = c.pts;
   const n = P.length;
   const top = (u: number) =>
-    L * pl(u, [[0, 0.028], [0.06, 0.072], [0.18, 0.098], [0.38, 0.104], [0.6, 0.078], [0.8, 0.036], [0.94, 0.018], [1, 0.012]]);
+    L *
+    pl(u, [
+      [0, 0.028],
+      [0.06, 0.072],
+      [0.18, 0.098],
+      [0.38, 0.104],
+      [0.6, 0.078],
+      [0.8, 0.036],
+      [0.94, 0.018],
+      [1, 0.012],
+    ]);
   const bot = (u: number) =>
-    L * pl(u, [[0, 0.025], [0.08, 0.076], [0.24, 0.112], [0.46, 0.094], [0.66, 0.056], [0.84, 0.024], [1, 0.011]]);
+    L *
+    pl(u, [
+      [0, 0.025],
+      [0.08, 0.076],
+      [0.24, 0.112],
+      [0.46, 0.094],
+      [0.66, 0.056],
+      [0.84, 0.024],
+      [1, 0.011],
+    ]);
 
   /** point in side-view body coordinates: u along spine (0=head..1=tail), v (-1=dorsal top..+1=ventral bottom) */
   const pt = (u: number, v: number) => {
@@ -145,13 +338,25 @@ function drawSideWhaleDetails(g: CanvasRenderingContext2D, c: Creature, down: nu
   g.clip();
 
   // 1) subtle top-down light catching the upper back & head crown
-  const dPoly = sideBody(P, (u) => top(u) * 0.98, (u) => -top(u) * 0.12, 0, down);
+  const dPoly = sideBody(
+    P,
+    (u) => top(u) * 0.98,
+    (u) => -top(u) * 0.12,
+    0,
+    down,
+  );
   tracePolys(g, [dPoly]);
   g.fillStyle = 'rgba(72,135,162,0.16)';
   g.fill();
 
   // 2) pale ventral countershading along throat & belly
-  const bPoly = sideBody(P, (u) => -bot(u) * 0.34, (u) => bot(u) * 0.98, 0, down);
+  const bPoly = sideBody(
+    P,
+    (u) => -bot(u) * 0.34,
+    (u) => bot(u) * 0.98,
+    0,
+    down,
+  );
   tracePolys(g, [bPoly]);
   g.fillStyle = 'rgba(128,170,192,0.11)';
   g.fill();
@@ -333,7 +538,13 @@ export class TitleScene {
     const x0 = this.first ? (this.dir > 0 ? wm * 0.68 : wm * 0.32) : this.dir > 0 ? -wm * 0.05 : wm * 1.05;
     const pre = this.first ? 14 : 2;
     this.first = false;
-    const c = new Creature({ ...def, wobAmp: id === 'serpent' ? 0.5 : def.wobAmp, wobFreq: id === 'serpent' ? 0.7 : def.wobFreq }, size, x0, this.shadowDepth / this.ppm, this.dir > 0 ? 0 : Math.PI);
+    const c = new Creature(
+      { ...def, wobAmp: id === 'serpent' ? 0.5 : def.wobAmp, wobFreq: id === 'serpent' ? 0.7 : def.wobFreq },
+      size,
+      x0,
+      this.shadowDepth / this.ppm,
+      this.dir > 0 ? 0 : Math.PI,
+    );
     c.turnRate = 0.2;
     c.emerge = 1;
     // colossal whale glides slowly and majestically across the screen
@@ -570,4 +781,3 @@ export class TitleScene {
     g.fillRect(x - s * 0.52, y + 1.5, s * 1.04, s * 0.05);
   }
 }
-

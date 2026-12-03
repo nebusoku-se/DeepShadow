@@ -19,12 +19,9 @@
     <meta name="twitter:title" content="DEEP SHADOW" />
     <meta name="twitter:description" content="この海には、何かがいる。巨大海洋生物探索ゲーム" />
     <meta name="twitter:image" content="https://nebusoku-se.github.io/DeepShadow/og.png?v=2" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b1a28'/%3E%3Cpath d='M16 5 L21 14 L20 26 L12 26 L11 14 Z' fill='%23e9eef0'/%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Jost:wght@400;500;600&family=Noto+Sans+JP:wght@300;400;500;700;900&display=swap"
-      rel="stylesheet"
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b1a28'/%3E%3Cpath d='M16 5 L21 14 L20 26 L12 26 L11 14 Z' fill='%23e9eef0'/%3E%3C/svg%3E"
     />
   </head>
   <body>
@@ -40,7 +37,9 @@
             <div><span class="k">BEARING</span><span id="sBear" class="v">N</span></div>
             <div><span class="k">SPEED</span><span id="sSpd" class="v">0.0kn</span></div>
           </div>
-          <button id="dexBtn" class="panel line-btn"><span>図鑑</span><span id="dexCount" class="v">0/10</span><span id="dexBadge" class="badge" hidden>!</span></button>
+          <button id="dexBtn" class="panel line-btn">
+            <span>図鑑</span><span id="dexCount" class="v">0/10</span><span id="dexBadge" class="badge" hidden>!</span>
+          </button>
         </div>
 
         <div id="tr">
@@ -59,25 +58,44 @@
           </div>
           <div class="item">
             <button id="lightBtn" class="ibtn toggle" aria-pressed="false" aria-label="ライト">
-              <svg viewBox="0 0 32 32"><path d="M9 12h7l9-6v20l-9-6H9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 16h2" stroke="currentColor" stroke-width="1.6"/></svg>
+              <svg viewBox="0 0 32 32">
+                <path d="M9 12h7l9-6v20l-9-6H9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                <path d="M4 16h2" stroke="currentColor" stroke-width="1.6" />
+              </svg>
             </button>
             <span class="lbl">LIGHT<small>ライト</small></span>
           </div>
           <div class="item">
             <button id="baitBtn" class="ibtn" aria-label="餌">
-              <svg viewBox="0 0 32 32"><path d="M5 16c4-6 12-7 17-2l5-4v12l-5-4c-5 5-13 4-17-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="15" r="1.2" fill="currentColor"/></svg>
+              <svg viewBox="0 0 32 32">
+                <path
+                  d="M5 16c4-6 12-7 17-2l5-4v12l-5-4c-5 5-13 4-17-2z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linejoin="round"
+                />
+                <circle cx="10" cy="15" r="1.2" fill="currentColor" />
+              </svg>
             </button>
             <span class="lbl">BAIT<small>餌</small></span>
           </div>
           <div class="item">
             <button id="sonarBtn" class="ibtn" aria-label="音">
-              <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="2.5" fill="currentColor"/><circle cx="16" cy="16" r="7" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3"/></svg>
+              <svg viewBox="0 0 32 32">
+                <circle cx="16" cy="16" r="2.5" fill="currentColor" />
+                <circle cx="16" cy="16" r="7" fill="none" stroke="currentColor" stroke-width="1.4" />
+                <circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3" />
+              </svg>
             </button>
             <span class="lbl">SONAR<small>音</small></span>
           </div>
           <div class="item cam">
             <button id="camBtn" class="cbtn" aria-label="撮影">
-              <svg viewBox="0 0 32 32"><path d="M5 10h5l2-3h8l2 3h5v14H5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="16" cy="17" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+              <svg viewBox="0 0 32 32">
+                <path d="M5 10h5l2-3h8l2 3h5v14H5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                <circle cx="16" cy="17" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+              </svg>
               <span>CAMERA</span>
             </button>
           </div>
@@ -92,11 +110,12 @@
       <!-- sea chart -->
       <div id="chartModal" class="modal" hidden>
         <div class="sheet chart-sheet">
-          <header><h2>SEA CHART <small>海図</small></h2><button class="close" data-close>CLOSE</button></header>
+          <header>
+            <h2>SEA CHART <small>海図</small></h2>
+            <button class="close" data-close>CLOSE</button>
+          </header>
           <canvas id="chartCv" width="900" height="900"></canvas>
-          <div class="legend">
-            <span>20m</span><i></i><span>300m</span><i class="deep"></i><span>1000m+</span>
-          </div>
+          <div class="legend"><span>20m</span><i></i><span>300m</span><i class="deep"></i><span>1000m+</span></div>
         </div>
       </div>
 
@@ -108,7 +127,9 @@
             <button class="close" data-close>CLOSE</button>
           </header>
           <div id="dexList"></div>
-          <footer><button id="guideBtn" class="text-btn">航海の手引きを見る</button><button id="resetBtn" class="text-btn">記録をリセット</button></footer>
+          <footer>
+            <button id="guideBtn" class="text-btn">航海の手引きを見る</button><button id="resetBtn" class="text-btn">記録をリセット</button>
+          </footer>
         </div>
       </div>
 
@@ -152,12 +173,27 @@
           <p class="tagline">この海には、何かがいる</p>
         </div>
         <div class="sound-choice">
-          <button id="startSound" class="choice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>音ありで出航</button>
+          <button id="startSound" class="choice">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9h4l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+              <path
+                d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              /></svg
+            >音ありで出航
+          </button>
           <span class="sep" aria-hidden="true"></span>
-          <button id="startMute" class="choice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M17 9.5l5 5M22 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>音なしで出航</button>
+          <button id="startMute" class="choice">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9h4l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+              <path d="M17 9.5l5 5M22 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg
+            >音なしで出航
+          </button>
         </div>
       </div>
-
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -2,30 +2,36 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&family=Jost:wght@400;600&family=Noto+Sans+JP:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
     <style>
-      html, body { margin: 0; background: #000; }
-      canvas { display: block; }
+      html,
+      body {
+        margin: 0;
+        background: #000;
+      }
+      canvas {
+        display: block;
+      }
     </style>
   </head>
   <body>
     <canvas id="c" width="1200" height="630"></canvas>
     <script type="module">
+      import '/src/fonts.ts';
       import { Creature, specById, drawSilhouette } from '/src/creatures.ts';
       import { drawBoat } from '/src/boat.ts';
       import { seeded } from '/src/util.ts';
 
-      const W = 1200, H = 630;
+      const W = 1200,
+        H = 630;
       const g = document.getElementById('c').getContext('2d');
       const MONO = '"JetBrains Mono", monospace';
       const JP = '"Noto Sans JP", sans-serif';
       const SERIF = '"Jost", sans-serif';
       const MINCHO = '"Noto Sans JP", sans-serif';
       const txt = 'DEEP SHADOW この海には、何かがいる 巨大海洋生物探索ゲーム REC';
-      await Promise.all([`600 80px ${SERIF}`, `500 22px ${MINCHO}`, `500 18px ${MINCHO}`, `700 24px ${MONO}`].map((f) => document.fonts.load(f, txt)));
+      await Promise.all(
+        [`600 80px ${SERIF}`, `500 22px ${MINCHO}`, `500 18px ${MINCHO}`, `700 24px ${MONO}`].map((f) => document.fonts.load(f, txt)),
+      );
 
       const rnd = seeded(7);
       // ---- sea
@@ -44,9 +50,15 @@
       wh.preroll(18);
       // anchor the whale's broad shoulder right underneath the boat
       const anchor = wh.pts[Math.round(wh.pts.length * 0.3)];
-      const bx = 790, by = 330, ha = -Math.PI / 2 + 0.25;
-      const fx = Math.cos(ha), fy = Math.sin(ha), nx = -fy, ny = fx;
-      const lx = bx + fx * 5 * PPM, ly = by + fy * 5 * PPM;
+      const bx = 790,
+        by = 330,
+        ha = -Math.PI / 2 + 0.25;
+      const fx = Math.cos(ha),
+        fy = Math.sin(ha),
+        nx = -fy,
+        ny = fx;
+      const lx = bx + fx * 5 * PPM,
+        ly = by + fy * 5 * PPM;
 
       g.save();
       g.translate(bx + 18, by + 10);
@@ -97,7 +109,10 @@
       g.lineCap = 'round';
       g.lineWidth = 1;
       for (let n = 0; n < 90; n++) {
-        const x = rnd() * W, y = rnd() * H, len = 14 + rnd() * 50, ph = rnd() * 10;
+        const x = rnd() * W,
+          y = rnd() * H,
+          len = 14 + rnd() * 50,
+          ph = rnd() * 10;
         g.globalAlpha = 0.05 + rnd() * 0.1;
         g.beginPath();
         for (let k = 0; k <= 10; k++) {
@@ -129,7 +144,10 @@
       }
       g.save();
       g.globalCompositeOperation = 'lighter';
-      for (const [range, half, a0] of [[64, 0.42, 0.3], [48, 0.24, 0.22]]) {
+      for (const [range, half, a0] of [
+        [64, 0.42, 0.3],
+        [48, 0.24, 0.22],
+      ]) {
         const r = range * PPM;
         const rg = g.createRadialGradient(lx, ly, 0, lx, ly, r);
         rg.addColorStop(0, `rgba(255,214,140,${a0})`);
@@ -147,8 +165,10 @@
       g.strokeStyle = 'rgba(215,242,250,0.55)';
       g.lineWidth = 1;
       for (let n = 0; n < 26; n++) {
-        const d = 12 + rnd() * 45, s = (rnd() - 0.5) * d * 0.6;
-        const x = lx + (fx * d + nx * s) * PPM, y = ly + (fy * d + ny * s) * PPM;
+        const d = 12 + rnd() * 45,
+          s = (rnd() - 0.5) * d * 0.6;
+        const x = lx + (fx * d + nx * s) * PPM,
+          y = ly + (fy * d + ny * s) * PPM;
         g.beginPath();
         g.arc(x, y, 1 + rnd() * 3, 0, Math.PI * 2);
         g.stroke();
@@ -175,9 +195,18 @@
       // ---- finder frame
       g.strokeStyle = 'rgba(200,235,245,0.55)';
       g.lineWidth = 2;
-      const m = 28, bl = 34;
-      for (const [sx, sy] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-        const x = sx ? W - m : m, y = sy ? H - m : m, dx = sx ? -1 : 1, dy = sy ? -1 : 1;
+      const m = 28,
+        bl = 34;
+      for (const [sx, sy] of [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ]) {
+        const x = sx ? W - m : m,
+          y = sy ? H - m : m,
+          dx = sx ? -1 : 1,
+          dy = sy ? -1 : 1;
         g.beginPath();
         g.moveTo(x, y + dy * bl);
         g.lineTo(x, y);

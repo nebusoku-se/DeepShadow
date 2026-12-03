@@ -20,8 +20,7 @@ export const wrapDelta = (d: number) => {
   const h = WORLD / 2;
   return ((((d + h) % WORLD) + WORLD) % WORLD) - h;
 };
-export const torusDist = (ax: number, ay: number, bx: number, by: number) =>
-  Math.hypot(wrapDelta(bx - ax), wrapDelta(by - ay));
+export const torusDist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(wrapDelta(bx - ax), wrapDelta(by - ay));
 
 export const angleDiff = (from: number, to: number) => {
   let d = (to - from) % TAU;
@@ -30,12 +29,11 @@ export const angleDiff = (from: number, to: number) => {
   return d;
 };
 
-export const areaOf = (x: number, y: number) =>
-  'ABCD'[Math.floor(wrap(x) / CELL) % 4] + ((Math.floor(wrap(y) / CELL) % 4) + 1);
+export const areaOf = (x: number, y: number) => 'ABCD'[Math.floor(wrap(x) / CELL) % 4] + ((Math.floor(wrap(y) / CELL) % 4) + 1);
 
 /** heading (0 = east, y down) -> compass label */
 export const bearingOf = (a: number) => {
-  const deg = (((a * 180) / Math.PI + 90) % 360 + 360) % 360;
+  const deg = ((((a * 180) / Math.PI + 90) % 360) + 360) % 360;
   return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
 };
 

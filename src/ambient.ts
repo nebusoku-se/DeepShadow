@@ -6,7 +6,14 @@ type Rel = (x: number, y: number) => Vec;
 // ---------------------------------------------------------------------------
 // gulls crossing overhead (white bodies, flapping wings, small shadows on the sea)
 // ---------------------------------------------------------------------------
-interface Gull { x: number; y: number; h: number; v: number; ph: number; glide: number }
+interface Gull {
+  x: number;
+  y: number;
+  h: number;
+  v: number;
+  ph: number;
+  glide: number;
+}
 
 export class Gulls {
   private list: Gull[] = [];
@@ -56,7 +63,7 @@ export class Gulls {
         // root -> elbow -> tip, swept back
         const pts = [
           [0.05, 0.08],
-          [-sweep * 0.6, 0.45 * span / 0.75],
+          [-sweep * 0.6, (0.45 * span) / 0.75],
           [-sweep * 1.4, span],
         ];
         g.beginPath();
@@ -97,8 +104,21 @@ export class Gulls {
 // ---------------------------------------------------------------------------
 // little fish schools swimming around the boat; they scatter when it comes close
 // ---------------------------------------------------------------------------
-interface Fish { ox: number; oy: number; ph: number; l: number }
-interface School { x: number; y: number; h: number; v: number; fish: Fish[]; scare: number; turn: number }
+interface Fish {
+  ox: number;
+  oy: number;
+  ph: number;
+  l: number;
+}
+interface School {
+  x: number;
+  y: number;
+  h: number;
+  v: number;
+  fish: Fish[];
+  scare: number;
+  turn: number;
+}
 
 export class SmallFish {
   private list: School[] = [];
@@ -109,7 +129,15 @@ export class SmallFish {
     const n = 5 + Math.floor(Math.random() * 8);
     const fish: Fish[] = [];
     for (let i = 0; i < n; i++) fish.push({ ox: rand(-2.5, 2.5), oy: rand(-2, 2), ph: rand(0, TAU), l: rand(0.45, 0.8) });
-    this.list.push({ x: wrap(bx + Math.cos(a) * d), y: wrap(by + Math.sin(a) * d), h: rand(0, TAU), v: rand(1.5, 3), fish, scare: 0, turn: rand(-0.3, 0.3) });
+    this.list.push({
+      x: wrap(bx + Math.cos(a) * d),
+      y: wrap(by + Math.sin(a) * d),
+      h: rand(0, TAU),
+      v: rand(1.5, 3),
+      fish,
+      scare: 0,
+      turn: rand(-0.3, 0.3),
+    });
   }
 
   update(dt: number, bx: number, by: number) {
@@ -163,7 +191,16 @@ export class SmallFish {
 // ---------------------------------------------------------------------------
 // flotsam: logs (and the odd crate) riding the current
 // ---------------------------------------------------------------------------
-interface Flot { x: number; y: number; a: number; va: number; len: number; w: number; crate: boolean; seed: number }
+interface Flot {
+  x: number;
+  y: number;
+  a: number;
+  va: number;
+  len: number;
+  w: number;
+  crate: boolean;
+  seed: number;
+}
 
 export class Drift {
   private list: Flot[] = [];
