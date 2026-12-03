@@ -854,7 +854,7 @@ function drawCreature(c: Creature) {
   const sx = wrapDelta(h.x - boat.x) - (h.x - boat.x);
   const sy = wrapDelta(h.y - boat.y) - (h.y - boat.y);
   // off-screen: skip entirely
-  const reach = c.size * (c.def.id === 'octopus' ? 0.6 : 1.05);
+  const reach = c.size * (c.def.id === 'octopus' ? 0.85 : 1.05);
   const hx = h.x + sx - boat.x;
   const hy = h.y + sy - boat.y;
   const hw = W / 2 / PPM;
@@ -870,11 +870,15 @@ function drawCreature(c: Creature) {
   g.save();
   g.translate(sx, sy);
   drawSilhouette(g, c, {
-    rgb: '5,17,32',
-    alpha: v * 0.78 * df,
+    rgb: '4,15,28',
+    alpha: v * 0.82 * df,
     soft: 0,
-    core: px > 50 ? 0.35 : 0,
-    marks: detail ? 0.09 * v * df : 0,
+    core: 0,
+    dorsal: px > 50 ? 0.55 * v * df : 0,
+    dorsalRgb: '24,68,94',
+    depthFade: true,
+    marks: detail ? 0.16 * v * df : 0,
+    markRgb: '155,205,222',
     rim: 0,
     lw,
   });
@@ -898,20 +902,23 @@ function drawCreature(c: Creature) {
     });
     g.restore();
   }
-  // under the searchlight the body, fins and markings come out sharply
+  // under the searchlight the body, fins and markings come out warmly
   const bow = fwd(5);
   if (light && v > 0.15 && Math.hypot(hx + boat.x - bow.x, hy + boat.y - bow.y) < LIGHT_RANGE + reach) {
     g.save();
     coneClip();
     g.translate(sx, sy);
     drawSilhouette(g, c, {
-      rgb: '12,28,44',
-      alpha: v * 0.6,
+      rgb: '14,34,48',
+      alpha: v * 0.55,
       soft: 0,
-      core: 0.3,
-      marks: 0.3 * v,
-      markRgb: '205,222,226',
-      rim: 0.45 * v,
+      core: 0,
+      dorsal: 0.65 * v,
+      dorsalRgb: '82,116,118',
+      depthFade: true,
+      marks: 0.34 * v,
+      markRgb: '238,226,196',
+      rim: 0,
       lw,
     });
     g.restore();

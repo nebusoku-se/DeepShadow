@@ -29,7 +29,7 @@ export const SPECIES: SpeciesDef[] = [
     where: '外洋（全域）', item: '音', hint: '外洋で音を鳴らすと、低い響きとともに巨大な影が応える。', reaction: '音波への応答' },
   { id: 'squid', no: 4, name: 'イカ型', min: 20, max: 35, segs: 10, chain: 0.42, speed: 3.5, wobAmp: 0.08, wobFreq: 1.2, maxVis: 0.8,
     where: '深海（C3：観測ブイ）', item: 'ライト', hint: 'C3の点滅するブイ付近。強い光に引き寄せられる細長い影。', reaction: 'ライトへの走光反応' },
-  { id: 'octopus', no: 5, name: 'タコ型', min: 30, max: 55, segs: 5, chain: 0.2, speed: 0.7, wobAmp: 0.2, wobFreq: 0.3, maxVis: 0.85,
+  { id: 'octopus', no: 5, name: 'タコ型', min: 30, max: 55, segs: 8, chain: 0.24, speed: 0.7, wobAmp: 0.2, wobFreq: 0.3, maxVis: 0.85,
     where: '深海（A4：難破船の影）', item: '音＋餌', hint: 'A4の沈没船付近。音と餌に反応し、無数の腕が広がる。', reaction: '音と餌への反応' },
   { id: 'serpent', no: 6, name: 'サーペント型', min: 80, max: 150, segs: 64, chain: 1, speed: 8, wobAmp: 0.65, wobFreq: 1.0, maxVis: 0.85,
     where: '深海（D4：泡の噴出孔）', item: 'ライト', hint: 'D4の底なし沼。泡が昇る穴を照らすと、終わりのない影が横切る。', reaction: 'ライトへの反応' },
@@ -98,7 +98,7 @@ export function angAt(p: Vec[], i: number) {
 }
 
 /** outline of a tapered body around a spine; w(u) = half width in meters; inf may be negative (inner core) */
-function body(p: Vec[], w: (u: number) => number, inf: number): Poly {
+function body(p: Vec[], w: (u: number) => number, inf: number, tipScale = 0.9): Poly {
   const n = p.length;
   const Ls: Vec[] = [];
   const Rs: Vec[] = [];
@@ -116,10 +116,19 @@ function body(p: Vec[], w: (u: number) => number, inf: number): Poly {
   }
   const a0 = angAt(p, 0);
   const a1 = angAt(p, n - 1);
-  const e0 = ww(0) * 0.9;
+  const e0 = ww(0) * tipScale;
   const e1 = ww(1) * 0.9;
-  const tip = { x: p[0].x + Math.cos(a0) * e0, y: p[0].y + Math.sin(a0) * e0 };
+  const c0 = Math.cos(a0);
+  const s0 = Math.sin(a0);
   const tail = { x: p[n - 1].x - Math.cos(a1) * e1, y: p[n - 1].y - Math.sin(a1) * e1 };
+  if (tipScale < 0.5) {
+    // broad blunt snout (e.g. whale shark)
+    const w0 = ww(0) * 0.68;
+    const tipL = { x: p[0].x + c0 * e0 - s0 * w0, y: p[0].y + s0 * e0 + c0 * w0 };
+    const tipR = { x: p[0].x + c0 * e0 + s0 * w0, y: p[0].y + s0 * e0 - c0 * w0 };
+    return [tipR, tipL, ...Ls, tail, ...Rs.reverse()];
+  }
+  const tip = { x: p[0].x + c0 * e0, y: p[0].y + s0 * e0 };
   return [tip, ...Ls, tail, ...Rs.reverse()];
 }
 
@@ -183,8 +192,8 @@ const both = (o: Vec, ang: number, loc: number[][], s: number, inf: number) => [
   shape(o, ang, loc, s, inf, true),
 ];
 
-/** kinematic tentacle: a sine-curled chain hanging off a root */
-function arm(root: Vec, ang: number, len: number, n: number, t: number, phase: number, curl: number): Vec[] {
+/** kinematic tentacle: a sinuous multi-harmonic chain hanging off a root */
+function arm(root: Vec, ang: number, len: number, n: number, t: number, phase: number, curl: number, tipCurl = 0): Vec[] {
   const seg = len / (n - 1);
   const out: Vec[] = [{ x: root.x, y: root.y }];
   let a = ang;
@@ -192,7 +201,11 @@ function arm(root: Vec, ang: number, len: number, n: number, t: number, phase: n
   let y = root.y;
   for (let j = 1; j < n; j++) {
     const u = j / (n - 1);
-    a += curl * Math.sin(t * 1.1 + phase + u * 3.2) * (1.6 / n) * (0.4 + u);
+    const wave =
+      curl * Math.sin(t * 1.1 + phase + u * 3.4) * (0.35 + u) +
+      curl * 0.42 * Math.sin(t * 0.72 - phase * 1.3 + u * 6.2) * u * u +
+      tipCurl * u * u * u;
+    a += wave * (1.55 / n);
     x += Math.cos(a) * seg;
     y += Math.sin(a) * seg;
     out.push({ x, y });
@@ -233,73 +246,227 @@ interface Mark {
   kind: 'dot' | 'line';
   pts: [number, number][]; // (u, v) pairs; a dot has one
   r: number; // dot radius / line width, as a fraction of body length
+  tier?: 0 | 1; // 0 = subtle/faint, 1 = prominent (default 1)
+}
+
+/** spot attached in local coordinates of a fin anchored at spine index `u` */
+interface FinDot {
+  u: number; // spine position of the fin root
+  f: number; // forward offset * L
+  s: number; // side offset * L (signed for left/right)
+  r: number; // radius * L
+  tier: 0 | 1;
+  flap?: number; // multiplier for pectoral fin flap phase
+}
+
+function makeFinDots(id: SpeciesId, seed: number): FinDot[] {
+  const r = seeded(seed);
+  const out: FinDot[] = [];
+  if (id === 'whaleshark') {
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 30; i++) {
+        const a = Math.pow(r(), 0.78);
+        const b = r();
+        const leadF = 0.02 - 0.125 * a;
+        const trailF = -0.075 - 0.08 * a;
+        const f = leadF + (trailF - leadF) * b * (1 - 0.35 * a);
+        const sd = 0.1 + 0.165 * a + (r() - 0.5) * 0.014;
+        const rad = (0.002 + r() * 0.0032) * (1 - 0.38 * a);
+        const tier: 0 | 1 = a < 0.72 && r() < 0.52 ? 1 : 0;
+        out.push({ u: 0.27, f, s: side * sd, r: rad, tier, flap: a });
+      }
+      for (let i = 0; i < 5; i++) {
+        const a = r();
+        out.push({
+          u: 0.65,
+          f: -0.01 - 0.055 * a + (r() - 0.5) * 0.015,
+          s: side * (0.055 + 0.038 * a),
+          r: 0.0018 + r() * 0.0018,
+          tier: 0,
+        });
+      }
+    }
+  } else if (id === 'whale') {
+    // barnacle clusters & pale leading-edge patches along humpback flippers
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 14; i++) {
+        const a = 0.15 + r() * 0.8;
+        const b = r() * 0.32; // near leading edge
+        const f = -0.01 - 0.15 * a - b * 0.04;
+        const sd = 0.11 + 0.21 * a;
+        out.push({ u: 0.28, f, s: side * sd, r: 0.0024 + r() * 0.003, tier: r() < 0.55 ? 1 : 0, flap: a });
+      }
+    }
+  } else if (id === 'plesio') {
+    // organic speckles across front and rear flippers
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 14; i++) {
+        const a = 0.1 + r() * 0.85;
+        const f = 0.01 - 0.08 * a + (r() - 0.5) * 0.035;
+        const sd = 0.075 + 0.165 * a;
+        out.push({ u: 0.48, f, s: side * sd, r: 0.0018 + r() * 0.0024, tier: a < 0.65 ? 1 : 0, flap: a });
+      }
+      for (let i = 0; i < 10; i++) {
+        const a = 0.1 + r() * 0.85;
+        const f = 0.005 - 0.065 * a + (r() - 0.5) * 0.03;
+        const sd = 0.06 + 0.13 * a;
+        out.push({ u: 0.69, f, s: side * sd, r: 0.0016 + r() * 0.002, tier: 0, flap: -a });
+      }
+    }
+  }
+  return out;
 }
 
 function makeMarks(id: SpeciesId, seed: number): Mark[] {
   const r = seeded(seed);
   const out: Mark[] = [];
-  const dot = (u: number, v: number, rad: number) => out.push({ kind: 'dot', pts: [[u, v]], r: rad });
-  const line = (pts: [number, number][], w: number) => out.push({ kind: 'line', pts, r: w });
+  const dot = (u: number, v: number, rad: number, tier: 0 | 1 = 1) => out.push({ kind: 'dot', pts: [[u, v]], r: rad, tier });
+  const line = (pts: [number, number][], w: number, tier: 0 | 1 = 1) => out.push({ kind: 'line', pts, r: w, tier });
   switch (id) {
     case 'whale':
-      // knobbly head, a few pale scars and barnacle patches, blowhole ridge
-      for (let i = 0; i < 14; i++) dot(0.015 + r() * 0.08, (r() * 2 - 1) * 0.55, 0.006 + r() * 0.005);
-      for (let i = 0; i < 18; i++) dot(0.1 + r() * 0.6, (r() * 2 - 1) * 0.7, 0.003 + r() * 0.004);
-      for (let i = 0; i < 7; i++) {
-        const u = 0.2 + r() * 0.5;
-        const v = (r() * 2 - 1) * 0.6;
-        line([[u, v], [u + 0.04, v + (r() - 0.5) * 0.25]], 0.0018);
+      // head tubercles / barnacles (prominent) + softer skin mottling across back
+      for (let i = 0; i < 16; i++) dot(0.015 + r() * 0.09, (r() * 2 - 1) * 0.6, 0.0045 + r() * 0.0045, r() < 0.65 ? 1 : 0);
+      for (let i = 0; i < 34; i++) dot(0.1 + r() * 0.65, (r() * 2 - 1) * 0.78, 0.0024 + r() * 0.0036, r() < 0.35 ? 1 : 0);
+      // old pale battle scars & rake marks
+      for (let i = 0; i < 9; i++) {
+        const u = 0.14 + r() * 0.58;
+        const v = (r() * 2 - 1) * 0.65;
+        line([[u, v], [u + 0.035 + r() * 0.03, v + (r() - 0.5) * 0.28]], 0.0018, r() < 0.5 ? 1 : 0);
       }
-      line([[0.06, 0], [0.3, 0], [0.7, 0]], 0.003);
+      // blowhole & dorsal ridge
+      line([[0.12, -0.08], [0.14, 0], [0.12, 0.08]], 0.0026, 1);
+      line([[0.15, 0], [0.42, 0], [0.72, 0]], 0.0028, 0);
       break;
-    case 'whaleshark':
-      // dense grid of pale spots between longitudinal ridges
-      for (let i = 0; i < 150; i++) dot(0.06 + r() * 0.78, (r() * 2 - 1) * 0.88, 0.004 + r() * 0.004);
-      for (const v of [-0.66, -0.34, 0.34, 0.66]) line([[0.1, v], [0.35, v * 1.05], [0.62, v * 1.1], [0.85, v * 0.9]], 0.0025);
-      line([[0.02, -0.7], [0.0, 0], [0.02, 0.7]], 0.004); // mouth line
+    case 'whaleshark': {
+      // faint transverse pale bands across the back (iconic whale-shark checkerboard)
+      for (let k = 0; k < 11; k++) {
+        const u = 0.14 + k * 0.056;
+        const span = 0.78 - k * 0.018;
+        line([[u + 0.006, -span], [u, -span * 0.45], [u - 0.004, 0], [u, span * 0.45], [u + 0.006, span]], 0.0022, 0);
+      }
+      // 3 longitudinal dorsal ridges
+      for (const v of [-0.54, 0, 0.54]) {
+        line([[0.11, v], [0.34, v * 1.04], [0.6, v * 1.02], [0.84, v * 0.85]], 0.0024, 0);
+      }
+      // structured organic rows of primary spots (brighter tier)
+      for (let row = 0; row < 14; row++) {
+        const u0 = 0.08 + row * 0.052;
+        const cols = row < 9 ? 6 : 4;
+        for (let c = 0; c < cols; c++) {
+          if (r() < 0.15) continue;
+          const v0 = ((c + 0.5) / cols) * 1.56 - 0.78;
+          const u = u0 + (r() - 0.5) * 0.022;
+          const v = v0 + (r() - 0.5) * 0.14;
+          const fade = 1 - Math.max(0, u - 0.45) * 0.65;
+          dot(u, v, (0.0028 + r() * 0.0032) * fade, Math.abs(v) < 0.65 && u < 0.68 ? 1 : 0);
+        }
+      }
+      // fine organic speckles on the broad snout, shoulders, flanks, and tail (subtle tier)
+      for (let i = 0; i < 48; i++) {
+        dot(0.01 + r() * 0.14, (r() * 2 - 1) * 0.82, 0.0018 + r() * 0.0024, r() < 0.42 ? 1 : 0);
+      }
+      for (let i = 0; i < 72; i++) {
+        const u = 0.14 + r() * 0.74;
+        const v = (r() * 2 - 1) * 0.86;
+        dot(u, v, (0.0016 + r() * 0.0024) * (1 - u * 0.35), 0);
+      }
+      // delicate gill slits on each side behind the head
+      for (const s of [-1, 1]) {
+        for (let k = 0; k < 5; k++) {
+          const u = 0.125 + k * 0.015;
+          line([[u, s * 0.64], [u - 0.004, s * 0.82], [u - 0.008, s * 0.94]], 0.0022, 1);
+        }
+      }
+      // subtle wide mouth contour at the blunt snout
+      line([[0.012, -0.68], [0.002, 0], [0.012, 0.68]], 0.0028, 0);
       break;
+    }
     case 'hammer':
       for (const s of [-1, 1]) {
         for (let k = 0; k < 5; k++) {
-          const u = 0.17 + k * 0.016;
-          line([[u, s * 0.4], [u - 0.006, s * 0.65], [u - 0.012, s * 0.85]], 0.004);
+          const u = 0.16 + k * 0.016;
+          line([[u, s * 0.46], [u - 0.005, s * 0.7], [u - 0.01, s * 0.9]], 0.0028, 1);
         }
+        line([[0.18, s * 0.42], [0.46, s * 0.48], [0.78, s * 0.38]], 0.002, 0);
       }
-      line([[0.05, 0], [0.6, 0], [0.9, 0]], 0.006);
+      line([[0.06, 0], [0.55, 0], [0.88, 0]], 0.0032, 0);
+      for (let i = 0; i < 16; i++) dot(0.14 + r() * 0.65, (r() * 2 - 1) * 0.72, 0.0018 + r() * 0.002, 0);
       break;
     case 'serpent':
-      for (let i = 4; i < 60; i += 4) {
+      // subtle segmental bands along the sinuous body
+      for (let i = 4; i < 60; i += 3) {
         const u = i / 63;
-        line([[u, -0.75], [u - 0.004, 0], [u, 0.75]], 0.0022);
+        line([[u, -0.78], [u - 0.004, 0], [u, 0.78]], 0.0018, 0);
       }
-      for (let i = 0; i < 40; i++) dot(0.05 + r() * 0.8, (r() * 2 - 1) * 0.6, 0.0012 + r() * 0.001);
+      // dorsal crest line + lateral scale speckles
+      line([[0.03, 0], [0.25, 0], [0.55, 0], [0.85, 0]], 0.0018, 0);
+      for (let i = 0; i < 64; i++) {
+        const u = 0.04 + r() * 0.84;
+        const v = (r() * 2 - 1) * 0.68;
+        dot(u, v, 0.0011 + r() * 0.0012, r() < 0.45 ? 1 : 0);
+      }
       break;
     case 'shark':
+      // crisp 5 gill slits + faint lateral countershading streaks & scars
       for (const s of [-1, 1]) {
         for (let k = 0; k < 5; k++) {
-          const u = 0.17 + k * 0.018;
-          line([[u, s * 0.4], [u - 0.006, s * 0.65], [u - 0.012, s * 0.85]], 0.004);
+          const u = 0.165 + k * 0.017;
+          line([[u, s * 0.48], [u - 0.005, s * 0.72], [u - 0.01, s * 0.9]], 0.003, 1);
         }
+        line([[0.12, s * 0.5], [0.42, s * 0.55], [0.76, s * 0.45]], 0.0022, 0);
       }
-      line([[0.05, 0], [0.6, 0], [0.9, 0]], 0.006); // dorsal ridge
+      for (let i = 0; i < 4; i++) {
+        const u = 0.24 + r() * 0.42;
+        const v = (r() * 2 - 1) * 0.55;
+        line([[u, v], [u + 0.035, v + (r() - 0.5) * 0.25]], 0.0018, 0);
+      }
+      line([[0.06, 0], [0.55, 0], [0.88, 0]], 0.0034, 0);
       break;
     case 'ray':
-      for (let i = 0; i < 46; i++) {
-        const u = 0.04 + r() * 0.4;
-        dot(u, (r() * 2 - 1) * 0.8, 0.006 + r() * 0.008);
+      // iconic manta-ray pale shoulder chevrons + organic wing speckles
+      for (const s of [-1, 1]) {
+        line([[0.06, s * 0.16], [0.13, s * 0.42], [0.22, s * 0.34], [0.16, s * 0.12]], 0.006, 0);
+        line([[0.12, s * 0.22], [0.18, s * 0.56], [0.29, s * 0.48]], 0.0035, 0);
       }
-      line([[0.02, 0], [0.45, 0]], 0.006);
+      for (let i = 0; i < 64; i++) {
+        const u = 0.04 + r() * 0.42;
+        const v = (r() * 2 - 1) * 0.84;
+        const nearWing = Math.abs(v) > 0.25 && u < 0.34;
+        dot(u, v, 0.003 + r() * 0.0055, nearWing && r() < 0.5 ? 1 : 0);
+      }
+      line([[0.02, 0], [0.46, 0]], 0.004, 0);
       break;
     case 'squid':
-      for (let i = 0; i < 40; i++) dot(0.08 + r() * 0.9, (r() * 2 - 1) * 0.8, 0.004 + r() * 0.004);
+      // longitudinal chromatophore streaks + mottled spots along mantle
+      for (const v of [-0.45, 0, 0.45]) line([[0.12, v], [0.5, v * 1.05], [0.88, v * 0.9]], 0.002, 0);
+      for (let i = 0; i < 58; i++) {
+        const u = 0.08 + r() * 0.88;
+        const v = (r() * 2 - 1) * 0.82;
+        dot(u, v, 0.0025 + r() * 0.0038, r() < 0.45 ? 1 : 0);
+      }
       break;
     case 'octopus':
-      for (let i = 0; i < 30; i++) dot(0.1 + r() * 0.85, (r() * 2 - 1) * 0.8, 0.005 + r() * 0.006);
+      // mottled chromatophore speckles & mantle skin texture + twin eye ridges near neck
+      for (let i = 0; i < 48; i++) {
+        const u = 0.08 + r() * 0.82;
+        const v = (r() * 2 - 1) * 0.82;
+        dot(u, v, 0.003 + r() * 0.005, r() < 0.45 ? 1 : 0);
+      }
+      // subtle eye-brow ridges near the neck (u ~ 0.82)
+      for (const s of [-1, 1]) {
+        dot(0.82, s * 0.62, 0.0085, 1);
+        line([[0.74, s * 0.42], [0.82, s * 0.72], [0.89, s * 0.58]], 0.003, 0);
+      }
+      line([[0.14, 0], [0.5, 0], [0.8, 0]], 0.0028, 0);
       break;
     case 'plesio':
-      for (let i = 0; i < 50; i++) dot(0.42 + r() * 0.38, (r() * 2 - 1) * 0.85, 0.003 + r() * 0.004);
-      for (let i = 0; i < 12; i++) dot(0.06 + r() * 0.3, (r() * 2 - 1) * 0.6, 0.002 + r() * 0.002);
-      line([[0.03, 0], [0.4, 0], [0.75, 0], [0.95, 0]], 0.003);
+      for (let i = 0; i < 64; i++) {
+        const u = 0.4 + r() * 0.42;
+        const v = (r() * 2 - 1) * 0.85;
+        dot(u, v, 0.0024 + r() * 0.0036, r() < 0.48 ? 1 : 0);
+      }
+      for (let i = 0; i < 18; i++) dot(0.05 + r() * 0.34, (r() * 2 - 1) * 0.62, 0.0018 + r() * 0.002, 0);
+      line([[0.03, 0], [0.4, 0], [0.75, 0], [0.95, 0]], 0.0026, 0);
       break;
   }
   return out;
@@ -341,6 +508,7 @@ export class Creature {
   decor = false;
   private fish: { r: number; a: number; w: number; l: number; ph: number }[] = [];
   marks: Mark[];
+  finDots: FinDot[];
   /** tentacle chains from the last polys() call (for sucker dots) */
   arms: Vec[][] = [];
 
@@ -354,6 +522,7 @@ export class Creature {
       this.pts.push({ x: x - Math.cos(heading) * this.seg * i, y: y - Math.sin(heading) * this.seg * i });
     }
     this.marks = makeMarks(def.id, this.id * 7919 + 13);
+    this.finDots = makeFinDots(def.id, this.id * 4219 + 37);
     if (def.id === 'school') {
       const r = seeded(this.id * 31 + 7);
       const n = Math.round(clamp(size * 9, 120, 300));
@@ -459,27 +628,28 @@ export class Creature {
     switch (this.def.id) {
       case 'ray': {
         const flap = 1 + 0.1 * Math.sin(this.t * 1.7);
-        return L * (u < 0.16 ? (0.07 + 0.43 * Math.pow(u / 0.16, 0.75)) * flap : u < 0.5 ? 0.5 * (1 - (u - 0.16) / 0.34) * flap + 0.02 : 0.011);
+        return L * (u < 0.19 ? (0.065 + 0.445 * Math.pow(Math.sin(((u / 0.19) * Math.PI) / 2), 0.85)) * flap : u < 0.5 ? 0.51 * Math.pow(1 - (u - 0.19) / 0.31, 1.12) * flap + 0.018 : 0.01);
       }
       case 'shark':
-        return L * (u < 0.22 ? 0.085 * Math.pow(Math.sin(((u / 0.22) * Math.PI) / 2), 0.8) : 0.085 * Math.pow(1 - (u - 0.22) / 0.78, 1.3) + 0.006);
+        return L * (u < 0.24 ? 0.088 * Math.pow(Math.sin(((u / 0.24) * Math.PI) / 2), 0.78) : 0.088 * Math.pow(1 - (u - 0.24) / 0.76, 1.32) + 0.006);
       case 'whale':
-        return L * (u < 0.12 ? 0.09 + 0.03 * (u / 0.12) : u < 0.35 ? 0.12 : 0.12 * Math.pow(1 - (u - 0.35) / 0.65, 1.1) + 0.012);
+        return L * (u < 0.14 ? 0.082 + 0.044 * Math.pow(u / 0.14, 0.75) : u < 0.36 ? 0.126 : 0.126 * Math.pow(1 - (u - 0.36) / 0.64, 1.15) + 0.011);
       case 'squid':
-        return L * pl(u, [[0, 0.004], [0.15, 0.03], [0.8, 0.045], [0.92, 0.04], [1, 0.05]]);
+        return L * pl(u, [[0, 0.005], [0.14, 0.032], [0.45, 0.048], [0.78, 0.044], [0.9, 0.036], [1, 0.044]]);
       case 'octopus':
-        return L * pl(u, [[0, 0.05], [0.3, 0.075], [0.75, 0.07], [1, 0.035]]);
+        // bulbous teardrop mantle tapering to a distinct neck & subtle eye-ridge bulge
+        return L * pl(u, [[0, 0.025], [0.15, 0.072], [0.4, 0.092], [0.68, 0.076], [0.82, 0.056], [0.92, 0.06], [1, 0.044]]);
       case 'serpent':
         return L * pl(u, [[0, 0.006], [0.012, 0.017], [0.025, 0.02], [0.045, 0.012], [0.08, 0.016], [0.3, 0.022], [0.7, 0.016], [0.95, 0.005], [1, 0.002]]);
       case 'hammer':
-        return L * (u < 0.2 ? 0.03 + 0.05 * Math.sin(((u / 0.2) * Math.PI) / 2) : 0.08 * Math.pow(1 - (u - 0.2) / 0.8, 1.3) + 0.006);
+        return L * (u < 0.22 ? 0.032 + 0.052 * Math.sin(((u / 0.22) * Math.PI) / 2) : 0.084 * Math.pow(1 - (u - 0.22) / 0.78, 1.32) + 0.006);
       case 'whaleshark':
-        return L * pl(u, [[0, 0.08], [0.06, 0.105], [0.3, 0.11], [0.6, 0.07], [0.88, 0.022], [1, 0.012]]);
+        return L * pl(u, [[0, 0.088], [0.07, 0.112], [0.26, 0.115], [0.46, 0.09], [0.64, 0.058], [0.85, 0.024], [1, 0.012]]);
       case 'school':
         return L * 0.3;
       case 'plesio':
       default:
-        return L * pl(u, [[0, 0.012], [0.02, 0.022], [0.045, 0.012], [0.36, 0.02], [0.45, 0.075], [0.58, 0.105], [0.72, 0.07], [0.85, 0.025], [1, 0.004]]);
+        return L * pl(u, [[0, 0.011], [0.022, 0.022], [0.05, 0.013], [0.36, 0.02], [0.45, 0.078], [0.58, 0.106], [0.72, 0.072], [0.86, 0.024], [1, 0.004]]);
     }
   }
 
@@ -493,60 +663,200 @@ export class Creature {
     const at = (u: number) => Math.round(u * (n - 1));
     const w = (u: number) => this.bodyW(u);
     if (this.def.id === 'school') return this.schoolPolys(inf);
-    out.push(body(P, w, inf));
+    const tipScale = this.def.id === 'whaleshark' ? 0.28 : this.def.id === 'whale' ? 0.56 : this.def.id === 'octopus' ? 0.65 : 0.9;
+    out.push(body(P, w, inf, tipScale));
     const fin = inf > 0 ? inf : 0;
 
     switch (this.def.id) {
       case 'ray': {
-        out.push(...both(P[0], angAt(P, 0), [[0, 0.035], [0.07, 0.06], [0.08, 0.035], [0, 0.01]], L, fin));
+        // graceful curved cephalic horns
+        out.push(
+          ...both(
+            P[0],
+            angAt(P, 0),
+            [
+              [-0.005, 0.042],
+              [0.035, 0.064],
+              [0.082, 0.056],
+              [0.09, 0.036],
+              [0.052, 0.034],
+              [0.005, 0.014],
+            ],
+            L,
+            fin,
+          ),
+        );
         break;
       }
       case 'shark': {
-        const i1 = at(0.3);
-        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.05], [-0.09, 0.21], [-0.14, 0.22], [-0.07, 0.06]], L, fin));
+        const i1 = at(0.29);
+        out.push(
+          ...both(
+            P[i1],
+            angAt(P, i1),
+            [
+              [0.025, 0.055],
+              [-0.015, 0.135],
+              [-0.085, 0.215],
+              [-0.14, 0.235],
+              [-0.145, 0.212],
+              [-0.092, 0.135],
+              [-0.078, 0.058],
+            ],
+            L,
+            fin,
+          ),
+        );
         const i2 = at(0.64);
-        out.push(...both(P[i2], angAt(P, i2), [[0, 0.02], [-0.04, 0.065], [-0.065, 0.06], [-0.04, 0.02]], L, fin));
-        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.04, 0.012], [-0.08, 0.14], [-0.035, 0], [-0.08, -0.14], [0.04, -0.012]], L, fin));
+        out.push(
+          ...both(
+            P[i2],
+            angAt(P, i2),
+            [
+              [0.006, 0.024],
+              [-0.022, 0.064],
+              [-0.062, 0.068],
+              [-0.065, 0.05],
+              [-0.044, 0.02],
+            ],
+            L,
+            fin,
+          ),
+        );
+        out.push(
+          shape(
+            P[n - 1],
+            angAt(P, n - 1),
+            [
+              [0.042, 0.012],
+              [-0.015, 0.075],
+              [-0.095, 0.165],
+              [-0.105, 0.145],
+              [-0.038, 0],
+              [-0.085, -0.118],
+              [-0.078, -0.132],
+              [-0.012, -0.06],
+              [0.042, -0.012],
+            ],
+            L,
+            fin,
+          ),
+        );
         break;
       }
       case 'whale': {
         const i1 = at(0.28);
         const fl = 0.02 * Math.sin(t * 0.9);
-        out.push(...both(P[i1], angAt(P, i1), [[0, 0.1], [-0.12 + fl, 0.31], [-0.18 + fl, 0.33], [-0.07, 0.11]], L, fin));
-        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.03, 0], [-0.03, 0.19], [-0.1, 0.21], [-0.055, 0.02], [-0.055, -0.02], [-0.1, -0.21], [-0.03, -0.19]], L, fin));
+        // long sweeping humpback-style flippers with gentle leading-edge scallops
+        out.push(
+          ...both(
+            P[i1],
+            angAt(P, i1),
+            [
+              [0.015, 0.095],
+              [-0.025 + fl * 0.3, 0.175],
+              [-0.075 + fl * 0.65, 0.255],
+              [-0.135 + fl, 0.335],
+              [-0.185 + fl, 0.345],
+              [-0.175 + fl * 0.85, 0.305],
+              [-0.115 + fl * 0.4, 0.21],
+              [-0.08, 0.105],
+            ],
+            L,
+            fin,
+          ),
+        );
+        // broad notched whale flukes
+        out.push(
+          shape(
+            P[n - 1],
+            angAt(P, n - 1),
+            [
+              [0.035, 0.016],
+              [0.008, 0.095],
+              [-0.032, 0.185],
+              [-0.095, 0.235],
+              [-0.112, 0.212],
+              [-0.068, 0.095],
+              [-0.042, 0.015],
+              [-0.058, 0],
+              [-0.042, -0.015],
+              [-0.068, -0.095],
+              [-0.112, -0.212],
+              [-0.095, -0.235],
+              [-0.032, -0.185],
+              [0.008, -0.095],
+              [0.035, -0.016],
+            ],
+            L,
+            fin,
+          ),
+        );
         break;
       }
       case 'squid': {
-        out.push(...both(P[1], angAt(P, 1), [[0.03, 0.008], [-0.07, 0.11], [-0.14, 0.02]], L, fin));
+        // undulating diamond/heart-shaped mantle fins
+        const uw = 0.01 * Math.sin(t * 2.1);
+        out.push(
+          ...both(
+            P[1],
+            angAt(P, 1),
+            [
+              [0.036, 0.006],
+              [-0.012, 0.062],
+              [-0.068 + uw, 0.125],
+              [-0.118 + uw, 0.105],
+              [-0.15, 0.032],
+              [-0.135, 0.012],
+            ],
+            L,
+            fin,
+          ),
+        );
         const root = P[n - 1];
         const back = angAt(P, n - 1) + Math.PI;
         const arms: Vec[][] = [];
         for (let k = 0; k < 8; k++) {
-          const off = ((k - 3.5) / 3.5) * 0.38;
-          const a = arm(root, back + off, L * 0.2, 9, t, k * 0.9, 0.5);
+          const off = ((k - 3.5) / 3.5) * 0.42;
+          const a = arm(root, back + off, L * (0.21 + 0.025 * Math.cos(k * 1.4)), 10, t, k * 0.9, 0.48);
           arms.push(a);
-          out.push(body(a, (u) => L * 0.012 * (1 - 0.85 * u), inf));
+          out.push(body(a, (u) => L * 0.0125 * (1 - 0.86 * u), inf));
         }
         for (const s of [-1, 1]) {
-          const a = arm(root, back + s * 0.1, L * 0.52, 16, t * 0.8, s * 2, 0.35);
+          const a = arm(root, back + s * 0.12, L * 0.54, 16, t * 0.85, s * 2.1, 0.38, s * 0.25);
           arms.push(a);
-          out.push(body(a, (u) => L * (u > 0.84 ? 0.012 * Math.sin(((u - 0.84) / 0.16) * Math.PI) + 0.003 : 0.0055 * (1 - 0.4 * u)), inf));
+          out.push(body(a, (u) => L * (u > 0.82 ? 0.0145 * Math.sin(((u - 0.82) / 0.18) * Math.PI) + 0.003 : 0.0058 * (1 - 0.42 * u)), inf));
         }
         if (inf === 0) this.arms = arms;
         break;
       }
       case 'octopus': {
-        const root = P[0];
-        const hd = angAt(P, 0);
-        const range = 1.3 + 4.4 * this.spread;
+        // arms radiate cleanly from the neck (behind the bulbous mantle), never overlapping the head
+        const root = P[n - 1];
+        const neckAng = angAt(P, n - 1);
+        const range = 1.45 + 3.6 * this.spread;
         const web: Vec[] = [];
         const arms: Vec[][] = [];
+        const lenScale = [0.88, 1.0, 1.08, 1.04, 1.04, 1.08, 1.0, 0.88];
         for (let k = 0; k < 8; k++) {
-          const base = hd + Math.PI + (k / 7 - 0.5) * range;
-          const a = arm(root, base, L * 0.45, 13, t, k * 0.8, 0.7);
+          const sideFrac = k / 7 - 0.5;
+          const base = neckAng + Math.PI + sideFrac * range;
+          const tipCurl = (k % 2 === 0 ? 1 : -1) * (0.55 + 0.35 * this.spread) + sideFrac * 0.6;
+          const a = arm(root, base, L * 0.46 * lenScale[k], 15, t * 0.9, k * 1.15, 0.72, tipCurl);
           arms.push(a);
-          out.push(body(a, (u) => L * (0.028 * (1 - 0.92 * u) + 0.001), inf));
-          web.push(a[3]);
+          out.push(body(a, (u) => L * (0.03 * Math.pow(1 - u, 1.18) + 0.0018), inf));
+        }
+        // smooth scalloped interbrachial web connecting adjacent arm bases
+        for (let k = 0; k < 8; k++) {
+          const pA = arms[k][3];
+          web.push(pA);
+          if (k < 7) {
+            const pB = arms[k + 1][3];
+            const mx = (pA.x + pB.x) * 0.5;
+            const my = (pA.y + pB.y) * 0.5;
+            // pull midpoint slightly toward the neck root for an organic concave web
+            web.push({ x: root.x + (mx - root.x) * 0.68, y: root.y + (my - root.y) * 0.68 });
+          }
         }
         web.push({ x: root.x, y: root.y });
         out.push(web);
@@ -554,30 +864,187 @@ export class Creature {
         break;
       }
       case 'serpent': {
+        // flowing swept-back lateral rib-fins along the sinuous spine
         for (let i = 5; i < n * 0.86; i += 3) {
           const ww = w(i / (n - 1)) / L;
-          const sp = 0.011 + 0.004 * Math.sin(i);
-          out.push(...both(P[i], angAt(P, i), [[0.004, ww * 0.8], [-0.012, ww + sp], [-0.01, ww * 0.6]], L, fin));
+          const sp = 0.012 + 0.005 * Math.sin(i * 0.9);
+          out.push(
+            ...both(
+              P[i],
+              angAt(P, i),
+              [
+                [0.006, ww * 0.75],
+                [-0.005, ww + sp * 0.75],
+                [-0.018, ww + sp],
+                [-0.015, ww * 0.65],
+              ],
+              L,
+              fin,
+            ),
+          );
         }
-        out.push(...both(P[1], angAt(P, 1), [[0, 0.012], [-0.03, 0.035], [-0.06, 0.042], [-0.025, 0.018]], L, fin));
-        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.004, 0], [-0.02, 0.016], [-0.04, 0], [-0.02, -0.016]], L, fin));
+        // dragon-like swept head crest fins
+        out.push(
+          ...both(
+            P[1],
+            angAt(P, 1),
+            [
+              [0.004, 0.012],
+              [-0.018, 0.032],
+              [-0.048, 0.046],
+              [-0.072, 0.044],
+              [-0.042, 0.022],
+              [-0.02, 0.014],
+            ],
+            L,
+            fin,
+          ),
+        );
+        // ribbon-like tapered tail fin
+        out.push(
+          shape(
+            P[n - 1],
+            angAt(P, n - 1),
+            [
+              [0.01, 0.004],
+              [-0.015, 0.018],
+              [-0.045, 0.012],
+              [-0.068, 0],
+              [-0.045, -0.012],
+              [-0.015, -0.018],
+              [0.01, -0.004],
+            ],
+            L,
+            fin,
+          ),
+        );
         break;
       }
       case 'hammer': {
-        // the cephalofoil: a wide flat bar across the head
-        out.push(shape(P[0], angAt(P, 0), [[0.035, -0.14], [0.05, -0.13], [0.05, 0.13], [0.035, 0.14], [0.005, 0.12], [-0.01, 0.04], [-0.01, -0.04], [0.005, -0.12]], L, fin));
-        const i1 = at(0.3);
-        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.05], [-0.08, 0.19], [-0.12, 0.2], [-0.06, 0.06]], L, fin));
-        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.04, 0.012], [-0.09, 0.15], [-0.035, 0], [-0.07, -0.1], [0.04, -0.012]], L, fin));
+        // curved scalloped cephalofoil with subtle outer eye lobes
+        out.push(
+          shape(
+            P[0],
+            angAt(P, 0),
+            [
+              [0.048, 0],
+              [0.044, -0.065],
+              [0.026, -0.135],
+              [0.012, -0.152],
+              [-0.012, -0.142],
+              [-0.006, -0.08],
+              [-0.016, -0.038],
+              [-0.016, 0.038],
+              [-0.006, 0.08],
+              [-0.012, 0.142],
+              [0.012, 0.152],
+              [0.026, 0.135],
+              [0.044, 0.065],
+            ],
+            L,
+            fin,
+          ),
+        );
+        const i1 = at(0.29);
+        out.push(
+          ...both(
+            P[i1],
+            angAt(P, i1),
+            [
+              [0.022, 0.052],
+              [-0.015, 0.125],
+              [-0.078, 0.195],
+              [-0.125, 0.21],
+              [-0.13, 0.188],
+              [-0.08, 0.122],
+              [-0.066, 0.055],
+            ],
+            L,
+            fin,
+          ),
+        );
+        const i2 = at(0.64);
+        out.push(...both(P[i2], angAt(P, i2), [[0.004, 0.02], [-0.022, 0.056], [-0.055, 0.058], [-0.04, 0.018]], L, fin));
+        out.push(
+          shape(
+            P[n - 1],
+            angAt(P, n - 1),
+            [
+              [0.04, 0.012],
+              [-0.02, 0.08],
+              [-0.105, 0.165],
+              [-0.112, 0.145],
+              [-0.038, 0],
+              [-0.078, -0.1],
+              [-0.07, -0.112],
+              [-0.012, -0.05],
+              [0.04, -0.012],
+            ],
+            L,
+            fin,
+          ),
+        );
         break;
       }
       case 'whaleshark': {
-        const i1 = at(0.26);
+        const i1 = at(0.27);
         const fl = 0.015 * Math.sin(t * 0.8);
-        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.09], [-0.09 + fl, 0.26], [-0.14 + fl, 0.27], [-0.07, 0.1]], L, fin));
-        const i2 = at(0.66);
-        out.push(...both(P[i2], angAt(P, i2), [[0, 0.05], [-0.04, 0.09], [-0.07, 0.085], [-0.05, 0.04]], L, fin));
-        out.push(shape(P[n - 1], angAt(P, n - 1), [[0.04, 0.012], [-0.1, 0.2], [-0.045, 0], [-0.09, -0.15], [0.04, -0.012]], L, fin));
+        // graceful sickle-curved pectoral fins
+        out.push(
+          ...both(
+            P[i1],
+            angAt(P, i1),
+            [
+              [0.03, 0.085],
+              [-0.015 + fl * 0.35, 0.165],
+              [-0.085 + fl * 0.85, 0.255],
+              [-0.145 + fl, 0.285],
+              [-0.16 + fl, 0.26],
+              [-0.105 + fl * 0.4, 0.17],
+              [-0.085, 0.085],
+            ],
+            L,
+            fin,
+          ),
+        );
+        // smooth pelvic fins
+        const i2 = at(0.65);
+        out.push(
+          ...both(
+            P[i2],
+            angAt(P, i2),
+            [
+              [0.008, 0.042],
+              [-0.025, 0.088],
+              [-0.068, 0.092],
+              [-0.072, 0.07],
+              [-0.055, 0.036],
+            ],
+            L,
+            fin,
+          ),
+        );
+        // sweeping crescent caudal fin
+        out.push(
+          shape(
+            P[n - 1],
+            angAt(P, n - 1),
+            [
+              [0.04, 0.014],
+              [-0.025, 0.095],
+              [-0.115, 0.215],
+              [-0.125, 0.19],
+              [-0.048, 0.01],
+              [-0.048, -0.01],
+              [-0.105, -0.155],
+              [-0.095, -0.172],
+              [-0.02, -0.075],
+              [0.04, -0.014],
+            ],
+            L,
+            fin,
+          ),
+        );
         break;
       }
       case 'plesio': {
@@ -585,8 +1052,60 @@ export class Creature {
         const f2 = 0.045 * Math.sin(t * 1.4 + 1.6);
         const i1 = at(0.48);
         const i2 = at(0.69);
-        out.push(...both(P[i1], angAt(P, i1), [[0.02, 0.06], [-0.03 + f1, 0.2], [-0.08 + f1, 0.25], [-0.11 + f1, 0.23], [-0.05, 0.07]], L, fin));
-        out.push(...both(P[i2], angAt(P, i2), [[0.02, 0.05], [-0.03 + f2, 0.16], [-0.07 + f2, 0.2], [-0.09 + f2, 0.18], [-0.04, 0.05]], L, fin));
+        // sleek hydrofoil front flippers
+        out.push(
+          ...both(
+            P[i1],
+            angAt(P, i1),
+            [
+              [0.025, 0.06],
+              [-0.005 + f1 * 0.4, 0.14],
+              [-0.045 + f1 * 0.85, 0.22],
+              [-0.09 + f1, 0.265],
+              [-0.115 + f1, 0.24],
+              [-0.08 + f1 * 0.45, 0.155],
+              [-0.058, 0.068],
+            ],
+            L,
+            fin,
+          ),
+        );
+        // hydrofoil rear flippers
+        out.push(
+          ...both(
+            P[i2],
+            angAt(P, i2),
+            [
+              [0.02, 0.05],
+              [-0.005 + f2 * 0.4, 0.115],
+              [-0.04 + f2 * 0.85, 0.18],
+              [-0.08 + f2, 0.215],
+              [-0.098 + f2, 0.19],
+              [-0.065 + f2 * 0.45, 0.12],
+              [-0.045, 0.05],
+            ],
+            L,
+            fin,
+          ),
+        );
+        // subtle diamond tail fluke
+        out.push(
+          shape(
+            P[n - 1],
+            angAt(P, n - 1),
+            [
+              [0.02, 0.004],
+              [-0.015, 0.026],
+              [-0.045, 0.008],
+              [-0.058, 0],
+              [-0.045, -0.008],
+              [-0.015, -0.026],
+              [0.02, -0.004],
+            ],
+            L,
+            fin,
+          ),
+        );
         break;
       }
     }
@@ -608,17 +1127,93 @@ export class Creature {
     return { x: x - Math.sin(ang) * wv, y: y + Math.cos(ang) * wv };
   }
 
-  /** add the markings to the current path; returns false if there is nothing to draw */
-  traceMarks(g: CanvasRenderingContext2D, kind: 'dot' | 'line'): boolean {
+  /** scaled trunk polygon for volumetric dorsal shading */
+  dorsalBody(scale: number): Poly {
+    const tipScale = this.def.id === 'whaleshark' ? 0.24 : this.def.id === 'whale' ? 0.5 : this.def.id === 'octopus' ? 0.58 : 0.72;
+    return body(this.pts, (u) => this.bodyW(u) * scale, 0, tipScale);
+  }
+
+  /** dorsal fin(s) rising closer to the water surface */
+  dorsalFins(): Poly[] {
+    const L = this.size;
+    const P = this.pts;
+    const n = P.length;
+    const at = (u: number) => Math.round(u * (n - 1));
+    switch (this.def.id) {
+      case 'whaleshark': {
+        const i1 = at(0.49);
+        const i2 = at(0.74);
+        return [
+          shape(P[i1], angAt(P, i1), [[0.048, 0], [0.008, 0.015], [-0.048, 0.012], [-0.062, 0.002], [-0.04, -0.012], [0.005, -0.012]], L, 0),
+          shape(P[i2], angAt(P, i2), [[0.024, 0], [-0.005, 0.008], [-0.03, 0.005], [-0.022, -0.007]], L, 0),
+        ];
+      }
+      case 'shark': {
+        const i1 = at(0.42);
+        const i2 = at(0.73);
+        return [
+          shape(P[i1], angAt(P, i1), [[0.055, 0], [0.006, 0.014], [-0.055, 0.01], [-0.072, 0], [-0.048, -0.01], [0.006, -0.012]], L, 0),
+          shape(P[i2], angAt(P, i2), [[0.022, 0], [-0.006, 0.007], [-0.028, 0.004], [-0.02, -0.006]], L, 0),
+        ];
+      }
+      case 'hammer': {
+        const i1 = at(0.4);
+        const i2 = at(0.74);
+        return [
+          shape(P[i1], angAt(P, i1), [[0.058, 0], [0.004, 0.014], [-0.06, 0.011], [-0.078, 0], [-0.052, -0.01], [0.004, -0.012]], L, 0),
+          shape(P[i2], angAt(P, i2), [[0.02, 0], [-0.006, 0.006], [-0.026, 0.003], [-0.018, -0.005]], L, 0),
+        ];
+      }
+      case 'whale': {
+        const i1 = at(0.66);
+        return [
+          shape(P[i1], angAt(P, i1), [[0.038, 0], [0.004, 0.011], [-0.04, 0.009], [-0.052, 0], [-0.036, -0.009], [0.004, -0.01]], L, 0),
+        ];
+      }
+      case 'octopus': {
+        // subtle raised twin eye-brow domes near the neck of the mantle
+        const i1 = at(0.84);
+        return both(P[i1], angAt(P, i1), [[0.016, 0.024], [0.004, 0.046], [-0.016, 0.044], [-0.018, 0.022]], L, 0);
+      }
+      default:
+        return [];
+    }
+  }
+
+  /** subset of upper-layer school fish catching silver/light glints as they turn */
+  schoolGlintPolys(): Poly[] {
+    const c = this.pts[0];
+    const hd = angAt(this.pts, 0);
+    const ch = Math.cos(hd);
+    const sh = Math.sin(hd);
+    const out: Poly[] = [];
+    const R = this.size;
+    for (let i = 0; i < this.fish.length; i += 5) {
+      const f = this.fish[i];
+      if (Math.sin(this.t * 2.2 + f.ph * 3) < 0.15) continue;
+      const a = f.a + this.t * f.w;
+      const r = f.r * R * (1 + 0.1 * Math.sin(this.t * 0.6 + f.ph));
+      const lx = Math.cos(a) * r * 1.12;
+      const ly = Math.sin(a) * r * 0.86;
+      const x = c.x + ch * lx - sh * ly;
+      const y = c.y + sh * lx + ch * ly;
+      const ang = hd + a + (f.w > 0 ? Math.PI / 2 : -Math.PI / 2) + 0.25 * Math.sin(this.t * 3 + f.ph);
+      out.push(shape({ x, y }, ang, [[0.46, 0], [0.05, 0.14], [-0.42, 0.05], [-0.42, -0.05], [0.05, -0.14]], f.l * 0.9, 0));
+    }
+    return out;
+  }
+
+  /** add the markings of the given tier to the current path; returns false if there is nothing to draw */
+  traceMarks(g: CanvasRenderingContext2D, kind: 'dot' | 'line', tier: 0 | 1): boolean {
     const L = this.size;
     let any = false;
     g.beginPath();
     for (const m of this.marks) {
-      if (m.kind !== kind) continue;
+      if (m.kind !== kind || (m.tier ?? 1) !== tier) continue;
       any = true;
       if (kind === 'dot') {
         const p = this.bodyPoint(m.pts[0][0], m.pts[0][1]);
-        const r = Math.max(m.r * L * 1.5, 0.14);
+        const r = Math.max(m.r * L * 1.45, 0.12);
         g.moveTo(p.x + r, p.y);
         g.arc(p.x, p.y, r, 0, TAU);
       } else {
@@ -629,16 +1224,66 @@ export class Creature {
         });
       }
     }
-    if (kind === 'dot' && this.arms.length) {
-      // sucker rows along the tentacles
-      const r = L * 0.0035;
-      for (const a of this.arms) {
-        for (let j = 2; j < a.length - 1; j += 1) {
-          g.moveTo(a[j].x + r, a[j].y);
-          g.arc(a[j].x, a[j].y, r * (1 - j / a.length) + r * 0.3, 0, TAU);
+    // fin-attached spots (batched in the same dot path -> zero extra draw calls)
+    if (kind === 'dot' && this.finDots.length) {
+      const P = this.pts;
+      const n = P.length;
+      const flMain =
+        this.def.id === 'whale'
+          ? 0.02 * Math.sin(this.t * 0.9)
+          : this.def.id === 'plesio'
+            ? 0.045 * Math.sin(this.t * 1.4)
+            : 0.015 * Math.sin(this.t * 0.8);
+      const flRear = this.def.id === 'plesio' ? 0.045 * Math.sin(this.t * 1.4 + 1.6) : 0;
+      let lastIdx = -1;
+      let ox = 0, oy = 0, c = 1, s = 0;
+      for (const fd of this.finDots) {
+        if (fd.tier !== tier) continue;
+        const idx = Math.round(fd.u * (n - 1));
+        if (idx !== lastIdx) {
+          lastIdx = idx;
+          ox = P[idx].x;
+          oy = P[idx].y;
+          const ang = angAt(P, idx);
+          c = Math.cos(ang);
+          s = Math.sin(ang);
         }
+        const fl = fd.flap ? (fd.flap < 0 ? flRear * -fd.flap : flMain * fd.flap) : 0;
+        const fw = (fd.f + fl) * L;
+        const sd = fd.s * L;
+        const px = ox + c * fw - s * sd;
+        const py = oy + s * fw + c * sd;
+        const r = Math.max(fd.r * L * 1.45, 0.11);
+        g.moveTo(px + r, py);
+        g.arc(px, py, r, 0, TAU);
+        any = true;
       }
-      any = true;
+    }
+    if (kind === 'dot' && this.arms.length) {
+      // double-row organic suckers along tentacles (octopus & squid)
+      const isOct = this.def.id === 'octopus';
+      if ((isOct && tier === 0) || (!isOct && tier === 1)) {
+        const baseR = L * (isOct ? 0.0042 : 0.0032);
+        for (const a of this.arms) {
+          for (let j = 2; j < a.length - 1; j += 1) {
+            const u = j / a.length;
+            const r = Math.max(baseR * (1 - u * 0.78), 0.1);
+            if (isOct && j < a.length - 3) {
+              const ang = Math.atan2(a[j].y - a[j - 1].y, a[j].x - a[j - 1].x);
+              const nx = -Math.sin(ang) * r * 1.15;
+              const ny = Math.cos(ang) * r * 1.15;
+              g.moveTo(a[j].x + nx + r, a[j].y + ny);
+              g.arc(a[j].x + nx, a[j].y + ny, r, 0, TAU);
+              g.moveTo(a[j].x - nx + r, a[j].y - ny);
+              g.arc(a[j].x - nx, a[j].y - ny, r, 0, TAU);
+            } else {
+              g.moveTo(a[j].x + r, a[j].y);
+              g.arc(a[j].x, a[j].y, r, 0, TAU);
+            }
+          }
+        }
+        any = true;
+      }
     }
     return any;
   }
@@ -656,6 +1301,9 @@ export interface ShadowStyle {
   markRgb?: string;
   rim: number; // opacity of a faint pale rim (fin edges etc.)
   lw: number; // 1 screen pixel in meters
+  dorsal?: number; // top-down ambient highlight along the upper back (0..1)
+  dorsalRgb?: string; // color of dorsal sheen
+  depthFade?: boolean; // fade slightly from head/shoulders toward deep tail
 }
 
 const LAYERS = 6;
@@ -669,22 +1317,112 @@ function scratch(w: number, h: number) {
   return offscreen;
 }
 
+/** head-to-tail linear fill so the tail softly recedes into deeper water */
+function baseFill(g: CanvasRenderingContext2D, c: Creature, rgb: string, alpha: number, depthFade?: boolean): string | CanvasGradient {
+  if (!depthFade || c.def.id === 'school' || c.pts.length < 4) return `rgba(${rgb},${alpha})`;
+  const h = c.head;
+  const tl = c.tail;
+  const grad = g.createLinearGradient(h.x, h.y, tl.x, tl.y);
+  grad.addColorStop(0, `rgba(${rgb},${alpha})`);
+  grad.addColorStop(0.55, `rgba(${rgb},${alpha * 0.96})`);
+  grad.addColorStop(1, `rgba(${rgb},${alpha * 0.68})`);
+  return grad;
+}
+
 /** body + volume + markings, all at the given opacity multiplier */
 function paintShadow(g: CanvasRenderingContext2D, c: Creature, s: ShadowStyle, shapeOf: (inf: number) => Poly[], custom: boolean, k: number) {
-  // darker core along the backbone (body only, so fins don't show up as separate pieces)
-  if (s.core > 0 && c.def.id !== 'school') {
+  if (c.def.id === 'school') {
+    if (!custom && (s.dorsal ?? 0) > 0.004) {
+      // deep churning core shadow + subtle silver/light glints on turning surface fish
+      const ct = c.head;
+      const R = c.size * 0.45;
+      const rg = g.createRadialGradient(ct.x, ct.y, 0, ct.x, ct.y, R);
+      rg.addColorStop(0, `rgba(2,10,20,${Math.min(1, s.alpha * 0.45 * k)})`);
+      rg.addColorStop(1, 'rgba(2,10,20,0)');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(ct.x, ct.y, R, 0, TAU);
+      g.fill();
+      if (s.marks > 0.004) {
+        const glints = c.schoolGlintPolys();
+        if (glints.length) {
+          tracePolys(g, glints);
+          const mrgb = s.markRgb ?? '170,205,222';
+          g.fillStyle = `rgba(${mrgb},${Math.min(1, s.marks * 1.15 * k)})`;
+          g.fill();
+        }
+      }
+    }
+    return;
+  }
+  if (custom) {
+    // side-view / custom silhouette: keep dark inner core
+    if (s.core > 0) {
+      tracePolys(g, [shapeOf(-c.size * 0.02)[0]]);
+      g.fillStyle = `rgba(0,0,0,${k * s.core * 0.6})`;
+      g.fill();
+    }
+  } else if ((s.dorsal ?? 0) > 0.004) {
+    // top-down volumetric relief: upper back & spine crest catch soft light from above
+    const drgb = s.dorsalRgb ?? '24,68,94';
+    const da = Math.min(1, (s.dorsal ?? 0) * k);
+    const h = c.head;
+    const tl = c.tail;
+    const dGrad = g.createLinearGradient(h.x, h.y, tl.x, tl.y);
+    dGrad.addColorStop(0, `rgba(${drgb},${da * 0.42})`);
+    dGrad.addColorStop(0.65, `rgba(${drgb},${da * 0.34})`);
+    dGrad.addColorStop(1, `rgba(${drgb},${da * 0.08})`);
+    tracePolys(g, [c.dorsalBody(0.72)]);
+    g.fillStyle = dGrad;
+    g.fill();
+
+    // narrower central dorsal crest
+    const cGrad = g.createLinearGradient(h.x, h.y, tl.x, tl.y);
+    cGrad.addColorStop(0, `rgba(${drgb},${da * 0.34})`);
+    cGrad.addColorStop(0.6, `rgba(${drgb},${da * 0.24})`);
+    cGrad.addColorStop(1, `rgba(${drgb},${da * 0.04})`);
+    tracePolys(g, [c.dorsalBody(0.36)]);
+    g.fillStyle = cGrad;
+    g.fill();
+
+    // dorsal fins rising closer to the surface
+    const dfins = c.dorsalFins();
+    if (dfins.length) {
+      tracePolys(g, dfins);
+      g.fillStyle = `rgba(2,10,20,${Math.min(1, da * 0.45)})`;
+      g.fill();
+      g.strokeStyle = `rgba(${drgb},${Math.min(1, da * 0.55)})`;
+      g.lineWidth = Math.max(c.size * 0.0028, s.lw * 1.4);
+      g.lineJoin = 'round';
+      g.stroke();
+    }
+  } else if (s.core > 0) {
     tracePolys(g, [shapeOf(-c.size * 0.02)[0]]);
     g.fillStyle = `rgba(0,0,0,${k * s.core * 0.6})`;
     g.fill();
   }
+
   const mrgb = s.markRgb ?? '170,205,222';
   if (s.marks > 0.004 && !custom) {
-    if (c.traceMarks(g, 'dot')) {
+    // tier 0: subtle bands / dorsal ridges / fine speckles
+    if (c.traceMarks(g, 'line', 0)) {
+      g.strokeStyle = `rgba(${mrgb},${Math.min(1, s.marks * 0.42 * k)})`;
+      g.lineWidth = Math.max(c.size * 0.0026, s.lw * 1.1);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.stroke();
+    }
+    if (c.traceMarks(g, 'dot', 0)) {
+      g.fillStyle = `rgba(${mrgb},${Math.min(1, s.marks * 0.52 * k)})`;
+      g.fill();
+    }
+    // tier 1: primary spots & crisp anatomical lines
+    if (c.traceMarks(g, 'dot', 1)) {
       g.fillStyle = `rgba(${mrgb},${Math.min(1, s.marks * k)})`;
       g.fill();
     }
-    if (c.traceMarks(g, 'line')) {
-      g.strokeStyle = `rgba(${mrgb},${Math.min(1, s.marks * 0.8 * k)})`;
+    if (c.traceMarks(g, 'line', 1)) {
+      g.strokeStyle = `rgba(${mrgb},${Math.min(1, s.marks * 0.78 * k)})`;
       g.lineWidth = Math.max(c.size * 0.003, s.lw * 1.2);
       g.lineCap = 'round';
       g.lineJoin = 'round';
@@ -729,7 +1467,7 @@ export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: Shad
     tracePolys(o, polys);
     o.lineJoin = 'round';
     o.strokeStyle = `rgba(${mrgb},${Math.min(1, s.rim / s.alpha)})`;
-    o.lineWidth = s.lw * 2.4;
+    o.lineWidth = s.lw * 2.0;
     o.stroke();
     tracePolys(o, polys);
     o.fillStyle = `rgb(${s.rgb})`;
@@ -745,7 +1483,7 @@ export function drawSilhouette(g: CanvasRenderingContext2D, c: Creature, s: Shad
 
   if (s.soft <= 0.01) {
     tracePolys(g, shapeOf(0));
-    g.fillStyle = `rgba(${s.rgb},${s.alpha})`;
+    g.fillStyle = baseFill(g, c, s.rgb, s.alpha, s.depthFade);
     g.fill();
   } else {
     // stacked thin layers -> smooth falloff to the edge (no ctx.filter)
