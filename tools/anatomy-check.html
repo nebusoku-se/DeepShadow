@@ -22,7 +22,10 @@
       // a fake canvas context that records the path the creature traces
       const recorder = () => {
         const ops = [];
-        const rec = (name) => (...a) => ops.push([name, ...a.map((x) => (typeof x === 'number' ? r(x) : x))]);
+        const rec =
+          (name) =>
+          (...a) =>
+            ops.push([name, ...a.map((x) => (typeof x === 'number' ? r(x) : x))]);
         return { ops, beginPath: rec('B'), moveTo: rec('M'), lineTo: rec('L'), arc: rec('A') };
       };
 

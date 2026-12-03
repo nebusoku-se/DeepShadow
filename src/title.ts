@@ -35,6 +35,27 @@ const pl = (u: number, k: number[][]) => {
   return k[k.length - 1][1];
 };
 
+/** side-view whale profile (upper / lower half-heights along the body), shared by the silhouette and its details */
+const WHALE_SIDE_TOP = [
+  [0, 0.028],
+  [0.06, 0.072],
+  [0.18, 0.098],
+  [0.38, 0.104],
+  [0.6, 0.078],
+  [0.8, 0.036],
+  [0.94, 0.018],
+  [1, 0.012],
+];
+const WHALE_SIDE_BOT = [
+  [0, 0.025],
+  [0.08, 0.076],
+  [0.24, 0.112],
+  [0.46, 0.094],
+  [0.66, 0.056],
+  [0.84, 0.024],
+  [1, 0.011],
+];
+
 /**
  * Side-view silhouettes for the title cross-section (the in-game shapes are
  * seen from above). Dorsal fins point up, pectoral fins down, tails stand vertical.
@@ -109,29 +130,8 @@ function sidePolys(c: Creature, inf: number, down: number): Poly[] {
     case 'whale': {
       // colossal humpback/blue-whale side silhouette: massive arched head & chest,
       // small authentic dorsal hump, sweeping long pectoral flipper, broad flukes
-      const top = (u: number) =>
-        L *
-        pl(u, [
-          [0, 0.028],
-          [0.06, 0.072],
-          [0.18, 0.098],
-          [0.38, 0.104],
-          [0.6, 0.078],
-          [0.8, 0.036],
-          [0.94, 0.018],
-          [1, 0.012],
-        ]);
-      const bot = (u: number) =>
-        L *
-        pl(u, [
-          [0, 0.025],
-          [0.08, 0.076],
-          [0.24, 0.112],
-          [0.46, 0.094],
-          [0.66, 0.056],
-          [0.84, 0.024],
-          [1, 0.011],
-        ]);
+      const top = (u: number) => L * pl(u, WHALE_SIDE_TOP);
+      const bot = (u: number) => L * pl(u, WHALE_SIDE_BOT);
       out.push(sideBody(P, top, bot, inf, down));
       // small curved dorsal fin / hump further back
       out.push(
@@ -294,29 +294,8 @@ function drawSideWhaleDetails(g: CanvasRenderingContext2D, c: Creature, down: nu
   const L = c.size;
   const P = c.pts;
   const n = P.length;
-  const top = (u: number) =>
-    L *
-    pl(u, [
-      [0, 0.028],
-      [0.06, 0.072],
-      [0.18, 0.098],
-      [0.38, 0.104],
-      [0.6, 0.078],
-      [0.8, 0.036],
-      [0.94, 0.018],
-      [1, 0.012],
-    ]);
-  const bot = (u: number) =>
-    L *
-    pl(u, [
-      [0, 0.025],
-      [0.08, 0.076],
-      [0.24, 0.112],
-      [0.46, 0.094],
-      [0.66, 0.056],
-      [0.84, 0.024],
-      [1, 0.011],
-    ]);
+  const top = (u: number) => L * pl(u, WHALE_SIDE_TOP);
+  const bot = (u: number) => L * pl(u, WHALE_SIDE_BOT);
 
   /** point in side-view body coordinates: u along spine (0=head..1=tail), v (-1=dorsal top..+1=ventral bottom) */
   const pt = (u: number, v: number) => {

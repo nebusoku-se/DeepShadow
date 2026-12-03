@@ -35,6 +35,34 @@ import {
   type Landmark,
 } from './world';
 import { SPECIES, Creature, specById, drawSilhouette, rollSize, crownOf, CROWN_LABEL, type SpeciesId, type Crown } from './creatures';
+import {
+  MAX_SPEED,
+  TURN,
+  BOAT_R,
+  ITEM_CD,
+  MAX_EFFECTS,
+  LIGHT_RANGE,
+  LIGHT_HALF,
+  LIGHT_HOLD,
+  TRIGGER_DELAY,
+  RECALL_COOLDOWN,
+  RARE_P,
+  RARE_GUARANTEE,
+  SHALLOW_DEPTH,
+  LANDMARK_CLEAR,
+  WRECK_COMBO,
+  NEAR,
+  GIANT_SIZE,
+  WANDER,
+  FIRST_STORM,
+  STORM_LENGTH,
+  STORM_GAP,
+  WHIRL_R,
+  WHIRL_CYCLE,
+  WHIRL_ON,
+  WHIRL_SPOTS,
+  MAX_PARTS,
+} from './config';
 import { Sound } from './audio';
 import { getSave, record, resetSave, foundCount } from './store';
 import { buildCard, cardTimings, warmCardFonts, GAME_TAGLINE } from './card';
@@ -113,9 +141,6 @@ const sound = new Sound();
 // ===========================================================================
 // state
 // ===========================================================================
-const MAX_SPEED = 28; // m/s -> one lap of the 1000m torus in ~36s
-const TURN = 2.3;
-const BOAT_R = 3.2;
 
 const boat = { x: CELL * 1.45, y: CELL * 1.55, heading: -Math.PI / 4, speed: 0 };
 let time = 0;
@@ -147,8 +172,6 @@ interface Particle {
 }
 const parts: Particle[] = [];
 const sonars: { x: number; y: number; t: number }[] = [];
-const MAX_EFFECTS = 5; // bait clouds / sonar rings alive at once
-const ITEM_CD = 2.5; // seconds
 const baitGroups: number[] = [];
 let baitSeq = 0;
 
@@ -158,28 +181,15 @@ const gulls = new Gulls();
 // ---- weather & sea events
 let storm = 0; // eased 0..1
 let stormOn = false;
-let stormNext = rand(120, 240);
+let stormNext = rand(...FIRST_STORM);
 let stormEnd = 0;
-const WHIRLS = [
-  { x: 660, y: 130, off: 0, s: 0, inside: false },
-  { x: 140, y: 590, off: 55, s: 0, inside: false },
-];
-const WHIRL_R = 55;
-const whirlActive = (w: { off: number }) => (time + w.off) % 110 < 60;
+const WHIRLS = WHIRL_SPOTS.map((w) => ({ ...w, s: 0, inside: false }));
+const whirlActive = (w: { off: number }) => (time + w.off) % WHIRL_CYCLE < WHIRL_ON;
 const smallFish = new SmallFish();
 const drift = new Drift();
 const pending: { id: SpeciesId; at: number; x: number; y: number; trig: string }[] = [];
 const cooldown: Partial<Record<SpeciesId, number>> = {};
-// creatures that roam their home areas without any item (keeps early play busy)
-const WANDER: { id: SpeciesId; areas: string[]; every: [number, number]; max: number }[] = [
-  { id: 'ray', areas: ['A1', 'B1', 'A2', 'B2'], every: [3, 6], max: 2 },
-  { id: 'school', areas: ['A2', 'B2', 'A3', 'B3'], every: [6, 12], max: 1 },
-  { id: 'shark', areas: ['A3', 'B3'], every: [18, 30], max: 1 },
-  { id: 'hammer', areas: ['C1', 'D1'], every: [7, 13], max: 1 },
-  { id: 'whaleshark', areas: ['C4', 'D2', 'D3'], every: [7, 13], max: 1 },
-];
 const wanderT: Partial<Record<SpeciesId, number>> = {};
-const RARE_P = 0.1;
 const RARE_KEY = 'deepshadow.rare.v1';
 const rareStats: Partial<Record<SpeciesId, { n: number; seen: boolean }>> = (() => {
   try {
@@ -261,7 +271,6 @@ function toast(msg: string, dur = 2.8) {
   toastTimer = window.setTimeout(() => el.classList.remove('show'), dur * 1000);
 }
 
-const MAX_PARTS = 900;
 function addParticle(kind: PKind, x: number, y: number, max: number, r = 0, vx = 0, vy = 0) {
   parts.push({ x, y, vx, vy, life: 0, max, r, kind });
 }
@@ -281,8 +290,8 @@ const busy = (id: SpeciesId) =>
 
 function trigger(id: SpeciesId, x: number, y: number, trig: string, msg = '— 深部に大きな反応 —') {
   if (busy(id)) return false;
-  pending.push({ id, at: time + 2.6, x, y, trig });
-  cooldown[id] = time + 30;
+  pending.push({ id, at: time + TRIGGER_DELAY, x, y, trig });
+  cooldown[id] = time + RECALL_COOLDOWN;
   bubbleBurst(x, y, 26, 18);
   addParticle('ripple', x, y, 3.5, 2);
   sound.swell();
@@ -294,14 +303,15 @@ function spawn(id: SpeciesId, px: number, py: number, trig: string) {
   const def = specById(id);
   // A: if a species' first three encounters brought no rare pattern, the third one is rare
   const rs = rareStats[id] ?? { n: 0, seen: false };
-  const rare = devRare || Math.random() < RARE_P || (!rs.seen && rs.n >= 2 && trig !== 'debug');
+  const rare = devRare || Math.random() < RARE_P || (!rs.seen && rs.n >= RARE_GUARANTEE - 1 && trig !== 'debug');
   rareStats[id] = { n: rs.n + 1, seen: rs.seen || rare };
   saveRareStats();
   let size = rollSize(def);
   // B: whales answering in shallow water are the smaller ones
-  if (id === 'whale' && !rare && depthAt(px, py) < 70) size = Math.round((def.min + (size - def.min) * 0.4) * 10) / 10;
-  if (rare && id === 'whale') size = Math.round(rand(450, 750) * 10) / 10; // as big as the opening whale, or bigger
-  if (rare && id === 'serpent') size = Math.round(rand(400, 750) * 10) / 10;
+  if (id === 'whale' && !rare && depthAt(px, py) < SHALLOW_DEPTH) size = Math.round((def.min + (size - def.min) * 0.4) * 10) / 10;
+  // colossal rare individuals (the whale is as big as the opening one, or bigger)
+  const giantRange = rare ? GIANT_SIZE[id] : undefined;
+  if (giantRange) size = Math.round(rand(...giantRange) * 10) / 10;
   if (rare && id === 'school') size = Math.round(size * 1.8 * 10) / 10;
   const p = rel(px, py);
   const side = Math.random() < 0.5 ? 1 : -1;
@@ -589,13 +599,13 @@ function dropBait() {
   }
   if (!reacted && (area === 'A3' || area === 'B3'))
     reacted = trigger('shark', baitPos.x, baitPos.y, '餌', '— 餌の匂いに、何かが近づいてくる —');
-  if (near(LM.wreck, 95)) {
+  if (near(LM.wreck, NEAR.wreck)) {
     wreckBaitAt = time;
-    if (time - wreckSoundAt < 25)
+    if (time - wreckSoundAt < WRECK_COMBO)
       reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、大きな何かが蠢く —') || reacted;
     else if (!busy('octopus')) toast('…難破船の影の下で、何かが身じろぎした');
   }
-  if (!reacted && !near(LM.wreck, 95)) toast('餌を撒いた', 1.6);
+  if (!reacted && !near(LM.wreck, NEAR.wreck)) toast('餌を撒いた', 1.6);
 }
 
 function emitSonar() {
@@ -606,12 +616,13 @@ function emitSonar() {
   sound.ping();
   pulse('sonarBtn');
   let reacted = false;
-  const nearAny = LANDMARKS.some((l) => near(l, 120));
-  if (near(LM.pillars, 55)) {
+  const nearAny = LANDMARKS.some((l) => near(l, LANDMARK_CLEAR));
+  if (near(LM.pillars, NEAR.pillars)) {
     reacted = trigger('plesio', LM.pillars.x, LM.pillars.y, '音', '— 岩柱の間で、音が奇妙に響いた —');
-  } else if (near(LM.wreck, 95)) {
+  } else if (near(LM.wreck, NEAR.wreck)) {
     wreckSoundAt = time;
-    if (time - wreckBaitAt < 25) reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、大きな何かが蠢く —');
+    if (time - wreckBaitAt < WRECK_COMBO)
+      reacted = trigger('octopus', fwd(14).x, fwd(14).y, '音と餌', '— 難破船の奥で、大きな何かが蠢く —');
     else if (!busy('octopus')) {
       toast('…音が難破船に吸い込まれた。何かが聞いている');
       reacted = true;
@@ -703,14 +714,15 @@ function update(dt: number) {
 
   // ---- light-driven triggers
   if (light) {
-    lightAcc.buoy = near(LM.buoy, 75) ? lightAcc.buoy + dt : 0;
-    lightAcc.vent = near(LM.vent, 85) && (inCone(LM.vent.x, LM.vent.y, 75, 0.55) || near(LM.vent, 26)) ? lightAcc.vent + dt : 0;
-    if (lightAcc.buoy > 1.6) {
+    lightAcc.buoy = near(LM.buoy, NEAR.buoy) ? lightAcc.buoy + dt : 0;
+    lightAcc.vent =
+      near(LM.vent, NEAR.vent) && (inCone(LM.vent.x, LM.vent.y, 75, 0.55) || near(LM.vent, NEAR.ventClose)) ? lightAcc.vent + dt : 0;
+    if (lightAcc.buoy > LIGHT_HOLD) {
       lightAcc.buoy = 0;
       const f = fwd(40);
       trigger('squid', f.x, f.y, 'ライト', '— 光の先に、細長い影が寄ってくる —');
     }
-    if (lightAcc.vent > 1.6) {
+    if (lightAcc.vent > LIGHT_HOLD) {
       lightAcc.vent = 0;
       trigger('serpent', LM.vent.x, LM.vent.y, 'ライト', '— 裂け目の底で、何かが光に気づいた —');
     }
@@ -732,11 +744,11 @@ function update(dt: number) {
   // storms come and go on their own
   if (!stormOn && time > stormNext) {
     stormOn = true;
-    stormEnd = time + rand(40, 60);
+    stormEnd = time + rand(...STORM_LENGTH);
     toast('— 空が暗くなってきた。雨だ —', 3);
   } else if (stormOn && time > stormEnd) {
     stormOn = false;
-    stormNext = time + rand(150, 300);
+    stormNext = time + rand(...STORM_GAP);
     toast('— 雨が上がった —', 2.4);
   }
   storm += ((stormOn ? 1 : 0) - storm) * Math.min(1, dt * 0.25);
@@ -990,8 +1002,6 @@ function drawUnderwater() {
   g.fill();
 }
 
-const LIGHT_RANGE = 64;
-const LIGHT_HALF = 0.42;
 function coneClip() {
   const bow = fwd(5);
   g.beginPath();
@@ -2254,11 +2264,6 @@ $('startMute').addEventListener('click', () => startGame(false));
 // ---- title screen: side-view cross-section of the sea
 const titleScene = new TitleScene($<HTMLCanvasElement>('titleCv'));
 titleScene.start();
-if (import.meta.env.DEV) {
-  const tq = new URLSearchParams(location.search);
-  if (tq.get('titlesp')) titleScene.force(tq.get('titlesp') as SpeciesId);
-  if (tq.has('titleskip')) titleScene.skip(Number(tq.get('titleskip')) || 9);
-}
 
 // ===========================================================================
 // loop
@@ -2310,61 +2315,46 @@ updateDexCount();
 requestAnimationFrame(frame);
 
 // dev helper (npm run dev only): ?spawn=serpent starts immediately with that creature in view
-if (import.meta.env.DEV && new URLSearchParams(location.search).has('intro')) {
-  setFlag(FLAG_TUTORIAL);
-  startGame(true);
-  const ff = Number(new URLSearchParams(location.search).get('ff') || 0);
-  if (ff)
-    window.setTimeout(() => {
-      for (let k = 0; k < ff / 0.05; k++) update(0.05);
-    }, 1500);
-}
-const dbg = !import.meta.env.DEV ? null : (new URLSearchParams(location.search).get('spawn') as SpeciesId | null);
-if (dbg && SPECIES.some((s) => s.id === dbg)) {
-  const q = new URLSearchParams(location.search);
-  introOff = true;
-  if (q.has('rare')) devRare = true;
-  if (q.has('bench'))
-    window.setTimeout(() => {
-      const t0 = performance.now();
-      for (let k = 0; k < 60; k++) render();
-      const ms = (performance.now() - t0) / 60;
-      toast(`BENCH ${ms.toFixed(2)} ms/frame (${creatures.length} creatures)`, 30);
-    }, 1200);
-  if (q.has('drift')) for (let i = 0; i < 3; i++) drift.spawn(boat.x, boat.y, rand(12, 30));
-  if (q.has('storm')) {
-    stormNext = 0;
-    storm = 1;
-  }
-  if (q.get('pos')) {
-    const [px, py] = q.get('pos')!.split(',').map(Number);
-    boat.x = px;
-    boat.y = py;
-  }
-  if (q.has('notut')) {
-    setFlag(FLAG_TUTORIAL);
-    setFlag(FLAG_DEX);
-  }
-  startGame(true);
-  if (q.has('zoom')) {
-    setZoom(Number(q.get('zoom')));
-    zoom = zoomTarget;
-  }
-  const c = spawn(dbg, fwd(20).x, fwd(20).y, 'debug');
-  for (const k of creatures) {
-    k.emerge = 1;
-    k.phase = 'swim';
-  }
-  if (q.has('size')) {
-    c.size = Number(q.get('size'));
-    c.seg = (c.size * c.def.chain) / (c.def.segs - 1);
-  }
-  if (q.has('rare')) c.rare = true;
-  if (new URLSearchParams(location.search).has('light')) toggleLight();
-  if (new URLSearchParams(location.search).has('move')) {
-    stick.x = Math.cos(boat.heading);
-    stick.y = Math.sin(boat.heading);
-    stick.mag = 0.9;
-  }
-  if (new URLSearchParams(location.search).has('shot')) window.setTimeout(() => void takePhoto(), 800);
+// development-only URL switches (see src/dev.ts); not part of the production bundle
+if (import.meta.env.DEV) {
+  void import('./dev').then(({ installDevTools }) =>
+    installDevTools({
+      species: SPECIES.map((s) => s.id),
+      creatures,
+      title: titleScene,
+      setIntroOff: () => (introOff = true),
+      setDevRare: () => (devRare = true),
+      skipTutorial: () => {
+        setFlag(FLAG_TUTORIAL);
+        setFlag(FLAG_DEX);
+      },
+      startGame: () => startGame(true),
+      update,
+      render,
+      toast,
+      spawnAhead: (id) => spawn(id, fwd(20).x, fwd(20).y, 'debug'),
+      spawnDrift: () => {
+        for (let i = 0; i < 3; i++) drift.spawn(boat.x, boat.y, rand(12, 30));
+      },
+      startStorm: () => {
+        stormNext = 0;
+        storm = 1;
+      },
+      setBoat: (x, y) => {
+        boat.x = x;
+        boat.y = y;
+      },
+      setZoomNow: (z) => {
+        setZoom(z);
+        zoom = zoomTarget;
+      },
+      toggleLight,
+      holdStickForward: () => {
+        stick.x = Math.cos(boat.heading);
+        stick.y = Math.sin(boat.heading);
+        stick.mag = 0.9;
+      },
+      takePhoto: () => void takePhoto(),
+    }),
+  );
 }
