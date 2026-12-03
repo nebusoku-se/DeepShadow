@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>anatomy check</title>
+  </head>
+  <body>
+    <pre id="out">running…</pre>
+    <script type="module">
+      // Regression check for src/creatures.ts: builds every species with a fixed random
+      // seed and dumps its geometry, markings and shading shapes as JSON.
+      // Open via `npm run dev` -> /tools/anatomy-check.html and compare outputs.
+      let s = 12345;
+      Math.random = () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      const { SPECIES, Creature, straightPose } = await import('/src/creatures.ts');
+
+      const r = (v) => Math.round(v * 1000) / 1000;
+      const P = (polys) => polys.map((p) => p.map((v) => [r(v.x), r(v.y)]));
+      // a fake canvas context that records the path the creature traces
+      const recorder = () => {
+        const ops = [];
+        const rec = (name) => (...a) => ops.push([name, ...a.map((x) => (typeof x === 'number' ? r(x) : x))]);
+        return { ops, beginPath: rec('B'), moveTo: rec('M'), lineTo: rec('L'), arc: rec('A') };
+      };
+
+      const out = {};
+      for (const def of SPECIES) {
+        const c = new Creature(def, (def.min + def.max) / 2, 10, 20, 0.3);
+        c.preroll(2.5);
+        const marks = {};
+        for (const kind of ['dot', 'line'])
+          for (const tier of [0, 1]) {
+            const g = recorder();
+            c.polys(0); // refresh tentacle chains for sucker dots
+            const any = c.traceMarks(g, kind, tier);
+            marks[`${kind}${tier}`] = [any, g.ops];
+          }
+        out[def.id] = {
+          widths: [0, 0.1, 0.25, 0.5, 0.75, 1].map((u) => r(c.bodyW(u))),
+          polys0: P(c.polys(0)),
+          polysIn: P(c.polys(1.5)),
+          polysCore: P(c.polys(-c.size * 0.02)),
+          dorsal: P([c.dorsalBody(0.72), c.dorsalBody(0.36)]),
+          dorsalFins: P(c.dorsalFins()),
+          glints: def.id === 'school' ? P(c.schoolGlintPolys()) : null,
+          marks,
+          straight: P(straightPose(def, def.max).polys(0)),
+        };
+      }
+      const json = JSON.stringify(out);
+      document.getElementById('out').textContent = json;
+      document.title = 'done';
+    </script>
+  </body>
+</html>
