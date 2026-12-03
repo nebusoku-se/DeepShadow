@@ -39,7 +39,7 @@ export const SPECIES: SpeciesDef[] = [
     where: '浅瀬〜外洋（A2〜B3）', item: 'なし（徘徊）', hint: 'A2〜B3の海で、無数の小魚が黒い渦のようにうごめく。', reaction: '群れの旋回行動' },
   { id: 'hammer', no: 9, name: 'ハンマーヘッド型', min: 16, max: 31, segs: 16, chain: 1, speed: 5, wobAmp: 0.14, wobFreq: 1.8, maxVis: 0.85,
     where: '外洋（C1〜D1）', item: 'なし（徘徊）', hint: 'C1〜D1の北東の外洋。左右に張り出した頭の影が回遊している。', reaction: '回遊行動' },
-  { id: 'whaleshark', no: 10, name: 'ジンベエ型', min: 20, max: 39, segs: 16, chain: 1, speed: 2.6, wobAmp: 0.07, wobFreq: 0.7, maxVis: 0.88,
+  { id: 'whaleshark', no: 10, name: 'ジンベエ型', min: 30, max: 60, segs: 16, chain: 1, speed: 2.6, wobAmp: 0.07, wobFreq: 0.7, maxVis: 0.88,
     where: '外洋〜深海（C4・D2・D3）', item: 'なし（徘徊）', hint: 'C4・D2・D3の南東の海。斑点を散らした平たい頭の巨体が、ゆったり泳ぐ。', reaction: '海面直下での遊泳' },
 ];
 export const specById = (id: SpeciesId) => SPECIES.find((s) => s.id === id)!;
